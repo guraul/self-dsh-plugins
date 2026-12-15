@@ -3,14 +3,15 @@
  *
  * 四项：
  *   1. 提炼模型（下拉，首项「跟随当前会话」，其余按 provider 分组；选项 =
- *      配置（llm-pi-ai）为主 + 运行时目录（modelCatalog）合并去重，见
+ *      配置（llm-pi-ai）为主 + 运行时目录（models.catalog）合并去重，见
  *      `mergeModelSources`）
  *   2. 自动提炼（开关）
  *   3. 提炼间隔（分钟，1–1440）
  *   4. 只读说明（注入语义 + 当前选择）
  *
- * 为什么模型来源以配置为主：`remote.session.modelCatalog()` 只返回**运行时
- * "可用"**的模型（不可路由的 provider 进 `failures`、不进 `groups`），提供方
+ * 为什么模型来源以配置为主：模型目录（0.3.0+ 的 `remote.models.catalog()`；
+ * 旧宿主回退 `remote.session.modelCatalog()`）只返回**运行时"可用"**的模型
+ * （不可路由的 provider 进 `failures`、不进 `groups`），提供方
  * 未被判可路由时 groups 为 [] 且不报错 —— 下拉会只剩「跟随当前会话」。官方
  * 「设置 → 模型」页读的正是 llm-pi-ai 配置里的 `providers.*.models`，本页与
  * 它同源：先读 `configForms.get('llm-pi-ai')`，再把运行时目录合并补缺。
@@ -73,7 +74,7 @@ export interface MemxModelFailure {
   message: string
 }
 
-/** `ctx.remote.session.modelCatalog()` 的返回面（页面只读 groups + failures）。 */
+/** 模型目录（`remote.models.catalog()` / 旧 `session.modelCatalog()`）的返回面（页面只读 groups + failures）。 */
 export interface MemxModelCatalog {
   groups?: readonly MemxModelGroup[]
   failures?: readonly MemxModelFailure[]
