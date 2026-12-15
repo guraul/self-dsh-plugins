@@ -27,6 +27,7 @@ var index_exports = {};
 __export(index_exports, {
   BUTTON_CLASS: () => BUTTON_CLASS,
   apply: () => apply,
+  hostUsesLegacySettingsTabs: () => hostUsesLegacySettingsTabs,
   inject: () => inject,
   name: () => name
 });
@@ -378,6 +379,19 @@ async function sessionCatalog(connection, signal) {
     return { ok: false, error: result.error };
   }
   return { ok: true, value: { groups: result.value.groups ?? [], failures: result.value.failures } };
+}
+async function remoteModelCatalog(remote) {
+  const catalog = remote?.models?.catalog;
+  if (typeof catalog !== "function") return void 0;
+  try {
+    const result = await catalog();
+    if (result?.ok !== true) {
+      return { ok: false, error: result?.error ?? "\u6A21\u578B\u76EE\u5F55\u54CD\u5E94\u683C\u5F0F\u4E0D\u652F\u6301" };
+    }
+    return { ok: true, value: { groups: result.value?.groups ?? [], failures: result.value?.failures } };
+  } catch (cause) {
+    return { ok: false, error: cause instanceof Error ? cause.message : String(cause) };
+  }
 }
 function legacyQueryFace(connection) {
   return connection?.api;
@@ -845,6 +859,11 @@ function createOptimizerController(ctx, opts = {}) {
     }
   };
 }
+async function fetchModelCatalog(ctx, signal) {
+  const viaRemote = await remoteModelCatalog(ctx?.remote);
+  if (viaRemote !== void 0) return viaRemote;
+  return sessionCatalog(ctx?.connection, signal);
+}
 
 // src/client/OptimizeButton.tsx
 var import_jsx_runtime5 = (
@@ -1210,7 +1229,7 @@ function catalogChevron() {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="6" viewBox="0 0 10 6"><path d="M1 1l4 4 4-4" fill="none" stroke="%23888" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   return `url("data:image/svg+xml,${svg.replace(/"/g, "'")}")`;
 }
-function createSettingsCard(ctx, face2) {
+function createSettingsCard(catalogSource, face2) {
   ensureStyles();
   return function PromptOptimizerSettingsCard() {
     const snap = (0, import_react3.useSyncExternalStore)(
@@ -1279,7 +1298,7 @@ function createSettingsCard(ctx, face2) {
       setCatalogState("loading");
       setCatalogHint(null);
       try {
-        const result = await sessionCatalog(ctx.connection);
+        const result = await fetchModelCatalog(catalogSource);
         if (result.ok) {
           setGroups(result.value.groups);
           setCatalogState("ready");
@@ -1571,6 +1590,11 @@ var name = "dsh-prompt-optimizer-client";
 var inject = ["slots", "connection", "remote"];
 var BUTTON_CLASS = "dsh-po-btn";
 var SETTINGS_ENTRY_ID = "prompt-optimizer";
+function hostUsesLegacySettingsTabs(env = globalThis) {
+  const boot = env?.__DSH_BOOT__;
+  if (!Array.isArray(boot?.entries)) return true;
+  return boot.entries.some((entry) => entry?.id === "@deepseek-ai/dsh-client-ui-settings-plugins");
+}
 function ensureFocusStyles() {
   if (typeof document === "undefined") return;
   const ID = "dsh-prompt-optimizer-focus-styles";
@@ -1593,6 +1617,17 @@ function apply(ctx) {
   ctx.inject(["sessions"], (sctx) => {
     sessions = sctx.sessions;
   });
+  let remoteModels;
+  ctx.inject(["remote", "remote.models"], (rctx) => {
+    remoteModels = rctx.remote?.models;
+  });
+  const connection = ctx.connection;
+  const catalogSource = {
+    connection,
+    get remote() {
+      return remoteModels === void 0 ? void 0 : { models: remoteModels };
+    }
+  };
   const settings = createSettingsFace();
   ctx.inject(["configForms"], (cctx) => {
     const forms = cctx.configForms;
@@ -1634,7 +1669,7 @@ function apply(ctx) {
   const slotsAny = ctx.slots;
   const registerSettingsTab = (slotCtx) => {
     const slots = slotCtx.slots;
-    const card = createSettingsCard(slotCtx, settings.face);
+    const card = createSettingsCard(catalogSource, settings.face);
     return slots.register(
       {
         name: "settings.plugins.tab",
@@ -1648,11 +1683,28 @@ function apply(ctx) {
   };
   const registerSettingsItem = (slotCtx) => {
     const slots = slotCtx.slots;
-    const card = createSettingsCard(slotCtx, settings.face);
+    const card = createSettingsCard(catalogSource, settings.face);
     return slots.register({ name: "settings.plugin.item", key: SETTINGS_ENTRY_ID }, card);
   };
-  slotsAny.inject("settings.plugins.tab", () => registerSettingsTab(ctx));
-  slotsAny.inject("settings.plugin.item", () => registerSettingsItem(ctx));
+  const registerSettingsSection = (slotCtx) => {
+    const slots = slotCtx.slots;
+    const card = createSettingsCard(catalogSource, settings.face);
+    return slots.register(
+      {
+        name: "settings.section",
+        id: SETTINGS_ENTRY_ID,
+        order: 30,
+        label: () => translate("panel.title")
+      },
+      card
+    );
+  };
+  if (hostUsesLegacySettingsTabs()) {
+    slotsAny.inject("settings.plugins.tab", () => registerSettingsTab(ctx));
+    slotsAny.inject("settings.plugin.item", () => registerSettingsItem(ctx));
+  } else {
+    slotsAny.inject("settings.section", () => registerSettingsSection(ctx));
+  }
 }
 		return module.exports;
 	}

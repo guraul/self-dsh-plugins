@@ -64,6 +64,9 @@
 | `dsh-im-bridge-workspaces` | `@mhfire/dsh-im-bridge@0.5.0-ws.2` | `0.2.2-rc.1` | **L3** | ✅ 通过（**已放宽**） | 2026-11-05 | 按 rc.1 类型跑 `tsc` 通过（临时 `paths` 指向已装的 rc.1）；`pnpm test` 54/54；`build:host` 产物 `node --check` 通过；按 arity 分流 `installModelSelection`（issue #299） |
 | `dsh-im-bridge-workspaces` | `@mhfire/dsh-im-bridge@0.5.0-ws.2` | `0.2.2-alpha.2` | **L3** | ✅ 通过（**已放宽**） | 2026-11-05 | 同上，按 alpha.2 类型跑 `tsc` 通过（arity 同为 1，走同一条适配路径） |
 | `dsh-subagents` | `dsh-plugin-subagents@0.2.1` | `0.2.2-rc.2` | **L4** | ✅ 通过 | 2026-11-13 | 真机：`product_delegate` + `product_continue` 跑通（session `01a1d5a0-…`）；无构建步骤，L3 不适用 |
+| `dsh-subagents` | `dsh-plugin-subagents@0.2.2` | `0.3.0-rc.2` | **L4** | ✅ 通过（**已放宽**） | 2026-12-15 | 0.3.0 真宿主 headless + 假 LLM 适配器 + 假 CLI：`product_delegate` / `product_continue` 走通（修复 `stopReason` `'end'→'completed'`，结算通知不再报 abnormal）；一次性 HOME 无豁免装配 + `--dump-config`；`node --test` 165 过 / 1 跳过；无构建步骤，L3 不适用 |
+| `dsh-prompt-optimizer` | `@y1x1n/dsh-prompt-optimizer@0.6.1-fork.2` | `0.3.0-rc.2` | **L3** | ✅ 通过（**已放宽**） | 2026-12-15 | 一次性 HOME 无豁免装配；真机 web：设置页出现「提示词优化」（`settings.section`）、模型目录走 `remote.models.catalog()`（`/api/models/catalog`）、发送栏按钮点出 `POST /dsh-prompt-optimizer/optimize` SSE；0.2.2-rc.5 回归旧标签页 / 旧 `/api/session/modelCatalog`；按 0.3.0 类型 `tsc` 0 错；真实模型成功写回未验（临时 HOME 无凭据，止于 `MISSING_CREDENTIAL`） |
+| `dsh-im-bridge-workspaces` | `@mhfire/dsh-im-bridge@0.5.0-ws.8` | `0.3.0-rc.2` | **L3** | ✅ 通过（**已放宽**） | 2026-12-15 | 一次性 HOME 无豁免装配 + `--dump-config`；`dsh web` 启动仅「跳过启动: 缺少 botId/secret」、无插件报错；Playwright 插件页详情卡展开 9 字段+保存落盘、console 0 error/warning；`pnpm test` 83/83、0.3.0 类型 + React 19 临时 `tsc` 0 错、`build:host` + `smoke` 5/5；修复 `sessionPersistence.list()` 快照/扁平 header 归一化；L4 真实企微链路未跑（缺 botId/secret） |
 
 > **显示口径（#300 P3）**：只有 **L2 及以上**的自述 `compatible` 才在界面上显示「兼容」；
 > 只到 **L1** 或没记深度 → 显示「**可装配 · 未验证行为**」。理由：声明覆盖 ≠ 行为验证过

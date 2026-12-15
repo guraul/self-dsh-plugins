@@ -70,7 +70,7 @@ test('createProductProvider 返回规范句柄', async () => {
   assert.match(handle.id, /^opencode-/)
   const settled = await handle.result
   assert.deepEqual(settled.output, [{ type: 'text', text: 'approved\n' }])
-  assert.equal(settled.stopReason, 'end')
+  assert.equal(settled.stopReason, 'completed')
   await handle.dispose()
 })
 

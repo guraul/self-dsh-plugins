@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
-import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import { GitHubIcon } from './GitHubIcon.js'
 import type { OptimizerModelFailure, OptimizerModelGroup } from './host-faces.js'
-import { sessionCatalog } from './host-faces.js'
+import { fetchModelCatalog } from './controller.js'
 import type { OptimizerSettingsValue, SettingsFace } from './settings-face.js'
 import { useT } from './i18n.js'
 
@@ -252,11 +251,13 @@ function catalogChevron(): string {
 }
 
 /**
- * 设置页:0.1.x 注册进 `settings.plugin.item`、0.2.0 注册为
- * `settings.plugins.tab`(插件页的一个标签),读写走统一的 SettingsFace
- * (0.1.x settingsScope / 0.2.0 configForms,见 settings-face.ts)。
+ * 设置页:0.1.x 注册进 `settings.plugin.item`、0.2.x 注册为
+ * `settings.plugins.tab`(插件页的一个标签)、0.3.0+ 注册为 `settings.section`
+ * 页面;读写走统一的 SettingsFace(0.1.x settingsScope / 0.2.0+ configForms,
+ * 见 settings-face.ts)。模型目录来自 `catalogSource`(0.3.0+ 的 remote.models,
+ * 旧宿主回退 connection RPC)。
  */
-export function createSettingsCard(ctx: ClientContext, face: SettingsFace) {
+export function createSettingsCard(catalogSource: { remote?: unknown; connection?: unknown }, face: SettingsFace) {
   ensureStyles()
   return function PromptOptimizerSettingsCard() {
     const snap = useSyncExternalStore(
@@ -319,7 +320,7 @@ export function createSettingsCard(ctx: ClientContext, face: SettingsFace) {
       setCatalogState('loading')
       setCatalogHint(null)
       try {
-        const result = await sessionCatalog(ctx.connection)
+        const result = await fetchModelCatalog(catalogSource)
         if (result.ok) {
           setGroups(result.value.groups)
           setCatalogState('ready')

@@ -61,6 +61,11 @@ import {
 } from './session-key.ts'
 import { registerPromptVariable, type PromptVariableRegistry } from './prompt-variable.ts'
 import {
+  persistedSessionHeaders,
+  type PersistedSessionHeader,
+  type PersistedSessionSnapshotLike,
+} from './persistence-compat.ts'
+import {
   parseWorkspaceCommand,
   resolveWorkspaceSelector,
   sessionKeyForWorkspace,
@@ -412,20 +417,9 @@ interface AgentRegistry {
   }): Promise<{ agent: LiveAgent }>
 }
 
-interface SessionPersistenceHeader {
-  id: string
-  cwd?: string
-  agentPreset?: string
-  /** 会话标题（持久化头里有才给；没有走 `sessionTitle` 服务）。 */
-  title?: string
-  /** 子代理来源标记：`subagent` 表示这不是一条可绑定的主会话。 */
-  origin?: string
-  /** 委派深度：> 0 同样是子代理会话。 */
-  delegationDepth?: number
-}
-
 interface SessionPersistence {
-  list(): Promise<SessionPersistenceHeader[]>
+  /** DSH 返回 `{ header, revision, … }` 快照；旧形状是扁平 header，由归一化兼容。 */
+  list(): Promise<readonly (PersistedSessionHeader | PersistedSessionSnapshotLike)[]>
 }
 
 interface WorkspaceRegistry {
@@ -1582,10 +1576,10 @@ export function apply(ctx: Context, config: Config): void {
       }
 
       const persistence = ctx.get('sessionPersistence') as SessionPersistence | undefined
-      const headers = persistence === undefined ? [] : await persistence.list()
+      const headers = persistedSessionHeaders(persistence === undefined ? [] : await persistence.list())
 
       let plan: WecomBindPlan
-      let stored: SessionPersistenceHeader | undefined
+      let stored: PersistedSessionHeader | undefined
       if (pin !== undefined) {
         // 归档没有反向操作：继续钉着只会每条消息都失败，先把绑定解掉再报错。
         if (archivedSessions().has(pin.sessionId)) {
@@ -2275,7 +2269,7 @@ export function apply(ctx: Context, config: Config): void {
         path = live.header?.cwd ?? activeBindingFor(ref.key).path
       } else {
         const persistence = ctx.get('sessionPersistence') as SessionPersistence | undefined
-        const headers = persistence === undefined ? [] : await persistence.list()
+        const headers = persistedSessionHeaders(persistence === undefined ? [] : await persistence.list())
         const header = headers.find((entry) => entry.id === sessionId)
         if (header === undefined) {
           await replyCommand(frame, `会话不存在：${sessionId}`)

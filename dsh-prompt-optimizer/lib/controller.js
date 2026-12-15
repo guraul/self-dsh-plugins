@@ -1,4 +1,26 @@
 // src/client/host-faces.ts
+async function sessionCatalog(connection, signal) {
+  const call = connection?.rpc?.call;
+  if (!call) return { ok: false, error: "\u8FDE\u63A5\u5C42 RPC \u901A\u9053\u5728\u5F53\u524D dsh \u7248\u672C\u7F3A\u5E2D" };
+  const result = await call("/api", "session/modelCatalog", { args: {} }, signal);
+  if (!result.ok) {
+    return { ok: false, error: result.error };
+  }
+  return { ok: true, value: { groups: result.value.groups ?? [], failures: result.value.failures } };
+}
+async function remoteModelCatalog(remote) {
+  const catalog = remote?.models?.catalog;
+  if (typeof catalog !== "function") return void 0;
+  try {
+    const result = await catalog();
+    if (result?.ok !== true) {
+      return { ok: false, error: result?.error ?? "\u6A21\u578B\u76EE\u5F55\u54CD\u5E94\u683C\u5F0F\u4E0D\u652F\u6301" };
+    }
+    return { ok: true, value: { groups: result.value?.groups ?? [], failures: result.value?.failures } };
+  } catch (cause) {
+    return { ok: false, error: cause instanceof Error ? cause.message : String(cause) };
+  }
+}
 function legacyQueryFace(connection) {
   return connection?.api;
 }
@@ -469,9 +491,15 @@ function createOptimizerController(ctx, opts = {}) {
     }
   };
 }
+async function fetchModelCatalog(ctx, signal) {
+  const viaRemote = await remoteModelCatalog(ctx?.remote);
+  if (viaRemote !== void 0) return viaRemote;
+  return sessionCatalog(ctx?.connection, signal);
+}
 export {
   createOptimizerController,
   extractContextTurns,
+  fetchModelCatalog,
   joinLast,
   resolveButtonState,
   shouldAutoClose,

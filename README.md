@@ -14,7 +14,7 @@
 | [`dsh-plugin-product-subagents/`](./dsh-plugin-product-subagents) | `dsh-plugin-product-subagents` | 把 Claude Code / Codex / 任意 ACP CLI 变成基于角色的 subagent（`0.2.0` 线可续接；`0.2.1+` 外部子代理为一次性） | 可用（DSH `0.2.0-rc.2` / `0.2.1-alpha.5` / `0.2.1-rc.1` 均通过一次性 profile 验收） |
 | [`dsh-subagent-policy-fallback/`](./dsh-subagent-policy-fallback) | `dsh-subagent-policy-fallback` | host-only：给种子 / 恢复会话补 `subagent/model-selection-policy`，让这些会话里的 subagent 也能显式选 `provider/model` | 可用（门禁全绿；真机恢复会话未验收） |
 | [`dsh-subagents/`](./dsh-subagents) | `dsh-plugin-subagents` | 角色化子代理层：角色（`executor` / `reviewer`）× 接入形态（A 原生 / B 委派 CLI / C 伪模型），三种形态共享同一份判定契约 | 开发中（PR2 交付骨架 + 角色层 + 契约层；宿主侧注册与挂载在 PR4） |
-| [`dsh-prompt-optimizer/`](./dsh-prompt-optimizer) | `@y1x1n/dsh-prompt-optimizer` | 发送栏纯图标按钮：一键优化提示词，完成后直接写回输入框（fork：线性图标 / 去文案 / 内联 loading，无弹出面板） | 可用（`0.6.1-fork.1`，门禁全绿；真机 GUI 手点未做） |
+| [`dsh-prompt-optimizer/`](./dsh-prompt-optimizer) | `@y1x1n/dsh-prompt-optimizer` | 发送栏纯图标按钮：一键优化提示词，完成后直接写回输入框（fork：线性图标 / 去文案 / 内联 loading，无弹出面板） | 可用（`0.6.1-fork.2`，门禁全绿；0.3.0-rc.2 真机设置页/按钮验证 + 0.2.2-rc.5 回归；真实模型优化写回待验） |
 | [`dsh-go-quota/`](./dsh-go-quota) | `dsh-go-quota` | 输入框下方统计行里的额度 pill：直查 OpenCode GO 官方用量接口，点开显示 5 小时 / 本周 / 本月三个窗口 | 开发中（宿主单测全绿；真机 GUI 未验收） |
 | [`dsh-speech-mimo/`](./dsh-speech-mimo) | `dsh-plugin-speech-mimo` | 语音输入云端识别提供方：把 16 kHz WAV 交给 opencode-go 的 `mimo-v2.6-flash`，本机不跑模型、不下载模型 | 待验收（单测全绿；重启后做真机语音验收） |
 

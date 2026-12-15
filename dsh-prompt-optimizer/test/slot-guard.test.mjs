@@ -174,6 +174,38 @@ function host021() {
   )
   assert.deepEqual(registeredNames, ['settings.plugins.tab'], '只应注册宿主声明过的那个槽位')
   assert.equal(tabCore.entries('settings.plugins.tab').length, 1, 'tab 条目应恰好注册 1 次')
+
+  // s6: 0.3.0 宿主（boot 图里没有旧设置包）→ 只注册 settings.section，
+  //     不再注入/注册已移除的 settings.plugins.tab / settings.plugin.item。
+  {
+    globalThis.__DSH_BOOT__ = { entries: [{ id: '@deepseek-ai/dsh-client-ui-conversation' }] }
+    const sectionCore = new SlotCore()
+    sectionCore.register(
+      { name: 'root', children: { 'settings.section': { kind: 'list', scope: 'root' } } },
+      () => null,
+    )
+    const sectionInjected = []
+    const sectionRegistered = []
+    const sectionSlots = {
+      inject(key, callback) {
+        sectionInjected.push(key)
+        if (sectionCore.specDynamic(key) === undefined) return () => {}
+        return callback()
+      },
+      register(options, component) {
+        sectionRegistered.push(options.name)
+        return sectionCore.register(options, component)
+      },
+    }
+    assert.doesNotThrow(() => apply({ ...ctx, slots: sectionSlots }), '0.3.0 宿主形态下 apply() 不得抛异常')
+    assert.deepEqual(sectionInjected, ['settings.section'], '0.3.0 只应等待 settings.section')
+    assert.deepEqual(sectionRegistered, ['settings.section'], '0.3.0 只应注册 settings.section')
+    assert.equal(sectionCore.entries('settings.section').length, 1, 'settings.section 条目应恰好注册 1 次')
+    assert.equal(sectionCore.entries('settings.plugins.tab').length, 0, '不得再注册已移除的旧 tab')
+    delete globalThis.__DSH_BOOT__
+    console.log('✓ s6 真实 apply() 在 0.3.0 宿主下只注册 settings.section')
+  }
+
   delete globalThis.window
   console.log('✓ s5 真实 apply() 在 0.2.1 宿主下安全且只注册已声明槽位')
 }

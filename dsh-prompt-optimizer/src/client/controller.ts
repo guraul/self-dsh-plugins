@@ -1,8 +1,8 @@
 // 0.1.2 起 dsh-client-runtime 已并包移除,ClientContext 即 cordis 的 Context。
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-client-connection/client'
-import type { OptimizerHistoryEntry, OptimizerSessionHistoryRecord } from './host-faces.js'
-import { legacyQueryFace, sessionEventEntries, type ModelDirectoriesLike } from './host-faces.js'
+import type { OptimizerHistoryEntry, OptimizerModelFailure, OptimizerModelGroup, OptimizerRpcResult, OptimizerSessionHistoryRecord } from './host-faces.js'
+import { legacyQueryFace, remoteModelCatalog, sessionCatalog, sessionEventEntries, type ModelDirectoriesLike } from './host-faces.js'
 import { capConversationContext, compactPartialBuffer, parsePartialOptimizerOutput, type ConversationTurn } from '../prompt.js'
 
 export interface OptimizeResult {
@@ -521,3 +521,17 @@ export function createOptimizerController(
 }
 
 export type OptimizerController = ReturnType<typeof createOptimizerController>
+
+/**
+ * 设置卡模型目录的统一入口：0.3.0 起优先走 `ctx.remote.models.catalog()`
+ * (`models` Remote namespace，官方升级指南指定)；旧宿主没有该面时回退
+ * `session/modelCatalog` RPC。两条都缺席/失败时返回失败结果，由设置卡降级展示。
+ */
+export async function fetchModelCatalog(
+  ctx: { remote?: unknown; connection?: unknown } | undefined,
+  signal?: AbortSignal,
+): Promise<OptimizerRpcResult<{ groups: OptimizerModelGroup[]; failures?: readonly OptimizerModelFailure[] }>> {
+  const viaRemote = await remoteModelCatalog(ctx?.remote)
+  if (viaRemote !== undefined) return viaRemote
+  return sessionCatalog(ctx?.connection, signal)
+}

@@ -15,7 +15,7 @@ async function fakeHost() {
     subagents: {
       startActivation: async (spec) => {
         specs.push(spec)
-        return { result: Promise.resolve({ output: 'ok', stopReason: 'end', sessionId: 's-1' }) }
+        return { result: Promise.resolve({ output: 'ok', stopReason: 'completed', sessionId: 's-1' }) }
       },
     },
   }

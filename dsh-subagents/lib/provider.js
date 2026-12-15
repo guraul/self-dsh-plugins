@@ -248,7 +248,9 @@ export function createProductProvider({ product, bin, timeoutMs, env = process.e
             rememberSession(product, sessionId)
             resolve({
               output: [{ type: 'text', text: extractText(stdout) }],
-              stopReason: 'end',
+              // 0.3.0 的 SubagentResult.stopReason 是 completed / aborted / error /
+              // max-tokens / refusal；返回 'end' 会让父级结算通知说成「异常结束」。
+              stopReason: 'completed',
               ...(sessionId ? { sessionId } : {}),
             })
             return

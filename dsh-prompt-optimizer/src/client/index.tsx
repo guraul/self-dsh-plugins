@@ -4,7 +4,6 @@ import type { ConnectionHandle } from '@deepseek-ai/dsh-client-connection/client
 // 的 Context 合并(slots 由 ui-renderer 声明,configForms 由 ui-settings 声明)。
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
-import type {} from '@deepseek-ai/dsh-client-ui-settings-plugins/client'
 import { createOptimizeButton } from './OptimizeButton.js'
 import { createSettingsCard } from './SettingsCard.js'
 import { createOptimizerController } from './controller.js'
@@ -29,6 +28,23 @@ export const BUTTON_CLASS = 'dsh-po-btn'
 
 /** 设置命名空间 = 组合行 entry id(与 cordis.patch.yml 的 insert id 一致)。 */
 const SETTINGS_ENTRY_ID = 'prompt-optimizer'
+
+/**
+ * 宿主是否还在用「内置插件」标签页那套设置槽位。
+ *
+ * 0.3.0 起设置页删掉了「内置插件」分区：`settings.plugins.tab` /
+ * `settings.plugin.item` 与 `@deepseek-ai/dsh-client-ui-settings-plugins` 包一起移除，
+ * 第三方插件页改挂 `settings.section`（设置导航与插件页 bundle 行都渲染它）。
+ * 0.2.x 两种槽位都在，但既有界面位置是旧标签页：保持旧注册，避免同一设置页出现两份。
+ *
+ * 判据取 boot 图里是否还列着旧设置包（0.2.2-rc.5 有、0.3.0-rc.2 没有）。
+ * 没有 boot 图（0.1.x / 非 Web 宿主）时按旧槽位走，与改动前行为一致。
+ */
+export function hostUsesLegacySettingsTabs(env: unknown = globalThis): boolean {
+  const boot = (env as { __DSH_BOOT__?: { entries?: { id?: unknown }[] } } | undefined)?.__DSH_BOOT__
+  if (!Array.isArray(boot?.entries)) return true
+  return boot.entries.some((entry) => entry?.id === '@deepseek-ai/dsh-client-ui-settings-plugins')
+}
 
 /**
  * U11:键盘可达性。inline style 表达不了 :focus-visible 伪类,注入一段全局样式
@@ -82,6 +98,23 @@ export function apply(ctx: ClientContext): void {
   ctx.inject(['sessions'], (sctx) => {
     sessions = (sctx as unknown as { sessions?: unknown }).sessions
   })
+  // 可选消费模型目录的 Remote 命名空间(0.3.0+ 的 `remote.models`,旧宿主无此服务)。
+  // 0.3.0 起 Cordis 要求按命名空间声明注入:`remote.models` 不在主 inject 里,
+  // 直接读 `ctx.remote.models` 会报 `cannot get property "remote.models" without inject`。
+  // 独立 inject 回调确保旧宿主永远不会卡在等这个服务;缺席时设置卡回退旧 RPC。
+  let remoteModels: { catalog?: () => Promise<unknown> } | undefined
+  ctx.inject(['remote', 'remote.models'], (rctx) => {
+    remoteModels = (rctx as unknown as { remote?: { models?: typeof remoteModels } }).remote?.models
+  })
+  // 设置卡只消费这两个源;在 apply 期捕获 connection(主 inject 已含 connection),
+  // 避免异步回调里再从活动 fiber 外部取服务。
+  const connection = ctx.connection
+  const catalogSource = {
+    connection,
+    get remote() {
+      return remoteModels === undefined ? undefined : { models: remoteModels }
+    },
+  }
 
   // 设置面:0.2.0 走 configForms(命名空间 = entry id),0.1.x 走 settingsScope。
   // 谁先到谁生效;都没到时快照为 loading,controller 的判定函数按缺省口径工作。
@@ -131,23 +164,22 @@ export function apply(ctx: ClientContext): void {
     )
   })
 
-  // 设置入口,双槽位各挂一次,各自宿主只声明/渲染自己认识的那一个:
-  //  - 0.1.x:settings.plugin.item(keyed 槽位,key = 设置命名空间);
-  //  - 0.2.0+:settings.plugins.tab(插件设置页的标签页,id + order + label;
-  //    仅一个第三方标签时官方组件直接整页展示)。
+  // 设置入口按宿主代际二选一（同一设置页不能注册两份）：
+  //  - 0.3.0+：`settings.section`（设置导航与插件页 bundle 行都渲染它，id + order + label）；
+  //  - 0.2.x：`settings.plugins.tab`（「内置插件」页标签）+ `settings.plugin.item`（0.1.x 旧槽位）。
   //
-  // **两个槽位必须各自独立 inject,不能共用一个回调**:0.2.1-rc.2 起
-  // settings.plugin.item 连字符串都不再出现在任何运行时 bundle 里(npm 包与
-  // 桌面端 app.asar 双向确认),而 SlotCore.register 对未声明槽位是**同步抛错**
+  // 旧分支**两个槽位必须各自独立 inject，不能共用一个回调**：0.2.1-rc.2 起
+  // settings.plugin.item 连字符串都不再出现在任何运行时 bundle 里（npm 包与
+  // 桌面端 app.asar 双向确认），而 SlotCore.register 对未声明槽位是**同步抛错**
   // ——`slot "settings.plugin.item" is not declared`。共用一个回调会让
   // 「0.2.1 上先注册 tab、再注册 item 时抛异常」把整个设置页挂载拖垮。
-  // 分开后:inject 回调只在宿主声明了该槽位时触发,任一代恰好挂一次。
+  // 分开后：inject 回调只在宿主声明了该槽位时触发，任一代恰好挂一次。
   const slotsAny = ctx.slots as unknown as { inject(name: string, register: () => unknown): void }
   const registerSettingsTab = (slotCtx: ClientContext): (() => void) => {
     const slots = slotCtx.slots as unknown as {
       register(options: Record<string, unknown>, component: unknown): () => void
     }
-    const card = createSettingsCard(slotCtx, settings.face)
+    const card = createSettingsCard(catalogSource, settings.face)
     return slots.register(
       {
         name: 'settings.plugins.tab',
@@ -163,9 +195,28 @@ export function apply(ctx: ClientContext): void {
     const slots = slotCtx.slots as unknown as {
       register(options: Record<string, unknown>, component: unknown): () => void
     }
-    const card = createSettingsCard(slotCtx, settings.face)
+    const card = createSettingsCard(catalogSource, settings.face)
     return slots.register({ name: 'settings.plugin.item', key: SETTINGS_ENTRY_ID }, card)
   }
-  slotsAny.inject('settings.plugins.tab', () => registerSettingsTab(ctx))
-  slotsAny.inject('settings.plugin.item', () => registerSettingsItem(ctx))
+  const registerSettingsSection = (slotCtx: ClientContext): (() => void) => {
+    const slots = slotCtx.slots as unknown as {
+      register(options: Record<string, unknown>, component: unknown): () => void
+    }
+    const card = createSettingsCard(catalogSource, settings.face)
+    return slots.register(
+      {
+        name: 'settings.section',
+        id: SETTINGS_ENTRY_ID,
+        order: 30,
+        label: () => translate('panel.title'),
+      },
+      card,
+    )
+  }
+  if (hostUsesLegacySettingsTabs()) {
+    slotsAny.inject('settings.plugins.tab', () => registerSettingsTab(ctx))
+    slotsAny.inject('settings.plugin.item', () => registerSettingsItem(ctx))
+  } else {
+    slotsAny.inject('settings.section', () => registerSettingsSection(ctx))
+  }
 }
