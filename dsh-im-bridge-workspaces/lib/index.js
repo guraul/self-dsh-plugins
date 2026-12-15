@@ -686,6 +686,22 @@ function registerPromptVariable(prompt, name, provider) {
 		console.warn(`[im-bridge] 注册 {{${name}}} 提示词变量失败: ${message}`);
 	}
 }
+// src/persistence-compat.ts
+/**
+* Convert stored-session list entries into flat headers.
+* @param entries - raw `sessionPersistence.list()` result.
+* @returns headers with a string id, in input order.
+*/
+function persistedSessionHeaders(entries) {
+	const headers = [];
+	for (const entry of entries) {
+		if (entry === null || typeof entry !== "object") continue;
+		const snapshot = entry;
+		const header = snapshot.header !== null && typeof snapshot.header === "object" ? snapshot.header : entry;
+		if (typeof header.id === "string" && header.id !== "") headers.push(header);
+	}
+	return headers;
+}
 // src/workspace-router.ts
 /**
 * Command heads the bridge handles itself: `/ws`, `/workspace`, `/workspaces`
@@ -9949,7 +9965,7 @@ function apply(ctx, config) {
 				st.officeToolRegistered = false;
 			}
 			const persistence = ctx.get("sessionPersistence");
-			const headers = persistence === void 0 ? [] : await persistence.list();
+			const headers = persistedSessionHeaders(persistence === void 0 ? [] : await persistence.list());
 			let plan;
 			let stored;
 			if (pin !== void 0) {
@@ -10499,7 +10515,7 @@ function apply(ctx, config) {
 				path = live.header?.cwd ?? activeBindingFor(ref.key).path;
 			} else {
 				const persistence = ctx.get("sessionPersistence");
-				const header = (persistence === void 0 ? [] : await persistence.list()).find((entry) => entry.id === sessionId);
+				const header = persistedSessionHeaders(persistence === void 0 ? [] : await persistence.list()).find((entry) => entry.id === sessionId);
 				if (header === void 0) {
 					await replyCommand(frame, `会话不存在：${sessionId}`);
 					return;

@@ -29,7 +29,7 @@
 |---|---|
 | `src/index.ts` | 宿主半边：注册 `/dsh-prompt-optimizer/optimize`（SSE 流式）与 `/dsh-prompt-optimizer/test-model`，配置 schema |
 | `src/prompt.ts` | **元提示词**（`buildSystemPrompt` / `buildUserPayload`）、上下文预算、输出解析（含 `<think>` 剥离、流式压缩） |
-| `src/client/index.tsx` | 客户端入口：槽位注册（**只剩** `conversation.input.right` 与两个设置槽位）、注入样式表（焦点环 / 按钮底色 / 旋转动画） |
+| `src/client/index.tsx` | 客户端入口：槽位注册（`conversation.input.right`；设置槽位按宿主代际二选一：0.3.0+ `settings.section`，旧宿主 `settings.plugins.tab` + `settings.plugin.item`）、注入样式表（焦点环 / 按钮底色 / 旋转动画） |
 | `src/client/OptimizeButton.tsx` | 按钮本体：状态机渲染、点击优化、loading 取消 + 计时、done 写回、applied 还原、error 3s 复位 |
 | `src/client/LoadingIcon.tsx` | 转圈图标（开口圆环，CSS `.dsh-po-spin` 驱动） |
 | `src/client/UndoIcon.tsx` | 撤回图标（逆时针回环箭头） |
@@ -38,6 +38,7 @@
 | `src/client/SparkleIcon.tsx` | 线性四芒星图标（idle / error 两态） |
 | `src/client/i18n.ts` | zh/en 文案；`button.optimize` / `button.optimizing` **保留 key 但不再参与渲染**（title 用 `button.title*`） |
 | `src/client/SettingsCard.tsx`、`settings-face.ts` | 设置卡（模型 / 模式 / 语言 / 温度 / 超时 / 上下文） |
+| `src/client/host-faces.ts` | 宿主客户端服务的最小结构面；模型目录：0.3.0+ 读 `remote.models.catalog()`，旧宿主回退 `session/modelCatalog` RPC |
 | `lib/` | **构建产物**（esbuild），`lib/client.js` 是 lazy-CJS factory，loader id = 包名 |
 | `smoke.mjs` | 升级后冒烟（`dsh.smoke`）：宿主导出面 / 路由集合 / 客户端 `inject` 契约 + 用宿主 cordis 实际加载插件 |
 | `test/smoke-module.test.mjs` | 冒烟自测（2 条；需要宿主 dsh 的那条在无 dsh 的机器上跳过） |
@@ -438,3 +439,24 @@ node --check lib/index.js && node --check lib/client.js
 契约只要求 `slots` 为首，不是「只能有 slots」），`host-load` 从 `ctx.dshDir` 取**宿主实际的 cordis**
 真加载插件。改路由路径、导出面或客户端主 `inject` 时这四条会立刻红；改 `src/client/index.tsx` 的
 主 `inject` 后**必须 `pnpm run build`**，否则 `client-inject` 会抓到源码/产物不一致。
+
+## 0.3.0-rc.2 兼容（issue #463）
+
+**声明**：`engines.dsh` 放宽为 `>=0.1.0-rc.7 <0.4.0-0`；`dsh.compatibility.dshReleases['0.3.0-rc.2'] = 'compatible'`、
+`dshDepth = 'L3'`（矩阵行见 `docs/COMPATIBILITY.md`）。`dsh.client.inject` 去掉 0.3.0 已删除的
+`@deepseek-ai/dsh-client-ui-settings-plugins`（`devDependencies` 里该旧包暂留，未改 lockfile）。
+
+**0.3.0 实际断点与修法**：
+
+| 断点 | 0.3.0 现状 | 修法 |
+|---|---|---|
+| 设置页槽位 | `settings.plugins.tab` / `settings.plugin.item` 与旧设置包一起移除 | 按 `window.__DSH_BOOT__.entries` 是否还列 `@deepseek-ai/dsh-client-ui-settings-plugins` 分代：有（0.2.x）保持旧标签页；无（0.3.0+）注册 `settings.section`（设置导航与插件页 bundle 行都渲染它） |
+| 模型目录 | `session/modelCatalog` RPC 移除，改 `remote.models.catalog()` | 可选注入 `ctx.inject(['remote', 'remote.models'])`（Cordis 0.3.0 必须按命名空间声明，直接读 `ctx.remote.models` 会报 `cannot get property "remote.models" without inject`）；`fetchModelCatalog` 优先 remote，旧宿主回落旧 RPC |
+| 设置页挂载 | `settings.section` 是 root scope 列表槽位 | 新增 `registerSettingsSection`（`id` / `order` / `label`），卡片组件复用 |
+
+**验证证据（2026-12-15，Node 24.22.3 + `@deepseek-ai/dsh@0.3.0-rc.2`）**：
+
+- L1：一次性 HOME `dsh plugin --profile probe add <worktree>/dsh-prompt-optimizer` 无豁免通过（装到 `0.6.1-fork.2`），`--dump-config` 含 `prompt-optimizer` 行。
+- L2/L3：同一 HOME 起 web，`window.__DSH_BOOT__.release.version = 0.3.0-rc.2`、无 `dsh-client-ui-settings-plugins`；设置导航出现「提示词优化」，卡片 11 行 / 3 组，模型目录请求为 `/api/models/catalog`、无 `session/modelCatalog`；发送栏 `.dsh-po-opt` 有草稿时启用，点击发出 `POST /dsh-prompt-optimizer/optimize` 并收到 SSE（临时 HOME 无 API key，返回 `MISSING_CREDENTIAL`，UI 正确进 error 态）；console error 0。按 0.3.0 类型跑 `tsc --noEmit` 0 错误；`pnpm test`（含新增 c29–c31 目录用例、s6 `settings.section` 用例）全绿。
+- 0.2.2-rc.5 回归：同一 profile 换旧宿主，`__DSH_BOOT__` 仍列旧设置包 → 仍走「内置插件」标签页；卡片渲染正常，模型目录走旧 `/api/session/modelCatalog`（200）；console error 0。
+- 未验证：无凭据下真实模型成功优化并写回草稿（只到 `MISSING_CREDENTIAL` 错误路径）、官方桌面端、0.2.2-rc.5 之前版本的真机回归（代码路径保留）。

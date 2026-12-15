@@ -178,7 +178,7 @@ export async function registerDelegateTool(ctx, { roles, maxDepth = 3 }) {
         const text = outputText(settled?.output)
         return {
           output: sessionId ? `${text}\n\n[delegate-session: ${sessionId}]` : text,
-          stopReason: settled?.stopReason ?? 'end',
+          stopReason: settled?.stopReason ?? 'completed',
           role: role.id,
           provider,
           permissionMode: role.permissionMode,
@@ -238,7 +238,7 @@ export async function registerDelegateTool(ctx, { roles, maxDepth = 3 }) {
         const text = outputText(settled?.output)
         return {
           output: `${text}\n\n[delegate-session: ${nextSession}]`,
-          stopReason: settled?.stopReason ?? 'end',
+          stopReason: settled?.stopReason ?? 'completed',
           role: role.id,
           provider,
           sessionId: nextSession,

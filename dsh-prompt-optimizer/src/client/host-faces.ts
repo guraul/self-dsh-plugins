@@ -53,7 +53,8 @@ export interface ConnectionRpcFace {
 
 /**
  * 拉取宿主代际的模型目录(`session/modelCatalog`,无常量参数)。
- * 返回 ok/失败两种结果;调用方自行降级。
+ * 返回 ok/失败两种结果;调用方自行降级。**仅旧宿主**用它:0.3.0 起该 RPC 已移除,
+ * 改由 `models` Remote namespace 提供(见 {@link remoteModelCatalog})。
  *
  * 载荷信封:网关要求 `payload` 恰好含一个**纯对象** `args` 字段,业务参数按
  * 形参的 wire 名为键;零参方法即 `{ args: {} }`(数组会被拒:
@@ -72,6 +73,37 @@ export async function sessionCatalog(
     return { ok: false, error: result.error }
   }
   return { ok: true, value: { groups: result.value.groups ?? [], failures: result.value.failures } }
+}
+
+/**
+ * `models` Remote namespace 的结构面(`ctx.remote.models`,0.3.0 提供的官方模型目录)。
+ * 0.3.0 的升级指南把客户端读取模型目录的调用从 `session.modelCatalog()` 迁到
+ * `remote.models.catalog()`;旧宿主没有该命名空间,返回 undefined 走旧 RPC 回退。
+ */
+export interface RemoteModelsFace {
+  models?: {
+    catalog?: () => Promise<OptimizerRpcResult<{ groups?: OptimizerModelGroup[]; failures?: readonly OptimizerModelFailure[] }>>
+  }
+}
+
+/**
+ * 拉取宿主代际的模型目录(0.3.0+ 的 `remote.models.catalog()`)。
+ * 缺席返回 undefined,由调用方决定回退旧面;调用抛错折成失败结果,不向组件抛。
+ */
+export async function remoteModelCatalog(
+  remote: unknown,
+): Promise<OptimizerRpcResult<{ groups: OptimizerModelGroup[]; failures?: readonly OptimizerModelFailure[] }> | undefined> {
+  const catalog = (remote as RemoteModelsFace | undefined)?.models?.catalog
+  if (typeof catalog !== 'function') return undefined
+  try {
+    const result = await catalog()
+    if (result?.ok !== true) {
+      return { ok: false, error: result?.error ?? '模型目录响应格式不支持' }
+    }
+    return { ok: true, value: { groups: result.value?.groups ?? [], failures: result.value?.failures } }
+  } catch (cause) {
+    return { ok: false, error: cause instanceof Error ? cause.message : String(cause) }
+  }
 }
 
 /**

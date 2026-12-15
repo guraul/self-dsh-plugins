@@ -14,8 +14,10 @@
 | 路径 | 职责 |
 |---|---|
 | `src/workspace-router.ts` | 纯函数：命令解析 `parseWorkspaceCommand`、session key `sessionKeyForWorkspace`、选择器 `resolveWorkspaceSelector`（**不 import DSH/Cordis，可单测**） |
+| `src/persistence-compat.ts` | 纯函数 `persistedSessionHeaders()`：把 `sessionPersistence.list()` 的 `{ header, … }` 快照（0.2.1-rc.4～0.3.0-rc.2 实际形状）或扁平旧 header 归一化为 flat header |
 | `src/index.ts` | 绑定状态与持久化、`initWorkspaceBindings()`、`handleWorkspaceCommand()`、`ensureAgent(ref, binding, sessionKey)` 按工作区分流 |
 | `test/workspace-router.test.ts` | 上述纯函数的单测（Node 24 type stripping） |
+| `test/persistence-compat.test.ts` | 快照/扁平 header 归一化单测（issue #463） |
 | `tsdown.host.ts` / `tsdown.client.ts` | host 出 `lib/index.js`，client 出 `lib/client.js` |
 | `lib/index.js` | **构建产物**（host 侧），由 `pnpm run build:host` 重建，入库供 profile 直接加载 |
 
@@ -80,6 +82,24 @@
   0.2.2 线从两参数变一参数（后者只发「切换提示」，路由改由 `agentOptions` 承担）。现在按
   `installModelSelection.length` 分流，两条线共用一份源码；`reasoningEffort` 在新线上随
   `agentOptions` 下发。两种类型各跑一次 `tsc` 均通过，见 [`../COMPATIBILITY.md`](../COMPATIBILITY.md)。
+- ✅ `0.3.0-rc.2` 已放宽（`0.5.0-ws.8`，issue #463，深度 **L3**）：12 条 peer 追加 `|| ^0.3.0-rc.2`，
+  `dsh.compatibility.dsh`、`dshReleases`、`dshDepth` 同步登记。适配与验证：
+  - **client inject 清理**：去掉 0.3.0 已移除的 `@deepseek-ai/dsh-client-ui-settings-plugins`
+    （0.2.2-rc.5 实测仍有旧「内置插件」分区，本插件卡片已在插件页 `plugins.item` 渲染）；卡片仍注册在 `plugins.item`，由插件页
+    「内置插件配置」进入详情页以 `view: 'page'` 渲染表单（`plugins.item` 的 `view`/可选 `form` 契约与旧版一致，本插件仍用 `configForms` 自管表单）。
+  - **持久化列表形状**：`sessionPersistence.list()` 在 0.3.0-rc.2 返回
+    `{ header, revision, … }` 快照，而非插件原先假设的扁平 header。新增 `persistedSessionHeaders()`
+    归一化（同时兼容扁平旧形状），修复 `/s <冷会话id>` 与重启时 stored 判定失效；`lib/index.js` 已重建。
+  - **验证证据**：一次性 `DSH_HOME` **无豁免**装配（`plugin add` 成功 + `--dump-config` 有 `im-bridge` 行）；
+    `dsh web` 启动日志只有「默认工作区」和「跳过启动: 缺少 botId/secret」，无插件报错；
+    Playwright 打开插件页 → 「企业微信桥接」详情卡 → 展开 9 个字段与保存/放弃按钮，console 0 error/warning、
+    无失败请求；设置弹层仅有通用设置/模型/Agent 预设/远程连接（0.3.0 无插件 tab，卡片在插件页）；
+    `pnpm test` 83/83、`pnpm run typecheck` 通过、`pnpm run build` 通过；
+    临时 tsconfig 指向 0.3.0 类型 + `@types/react@19.3.4` 跑 `tsc` 0 错（0.2.1 类型零残留）；
+    `smoke.mjs` 传 `dshDir=/tmp/dsh-030/node_modules/@deepseek-ai/dsh` 5/5，`installModelSelection` arity=1。
+  - **未验证**：真实企微端到端（缺 botId/secret，L4 业务链路未跑）；`wecomCli` 办公层注册/安装未端到端；
+    插件 `devDependencies` 仍钉 React 18.3（按红线未改依赖与 lockfile），React 19 只在临时目录用下载的
+    `@types/react@19.3.4` 做类型校验，运行时由浏览器模块表提供 React 19（实测无告警）。
 - 放宽前请重跑上面的装配验证（原 `install-check.sh` 已于 2026-11-05 删除，能力移交 `dsh-auto-upgrade` 的升级前试装）；**不要**用 `dsh plugin allow-version` 的版本豁免代替验证。
 
 ### 本机开发命令（依赖已装好时）

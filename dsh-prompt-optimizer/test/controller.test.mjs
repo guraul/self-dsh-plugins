@@ -5,7 +5,7 @@
  * 运行:先 `npm run build`,再 `node test/controller.test.mjs`。
  */
 import assert from 'node:assert/strict'
-import { createOptimizerController, extractContextTurns, shouldAutoClose, splitCommandPrefix } from '../lib/controller.js'
+import { createOptimizerController, extractContextTurns, fetchModelCatalog, shouldAutoClose, splitCommandPrefix } from '../lib/controller.js'
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const enc = new TextEncoder()
@@ -845,6 +845,69 @@ const DONE = {
   c.close()
   assert.equal(c.getSnapshot().lastAnalysis, null, 'close 必须复位诊断')
   console.log('✓ c28 lastAnalysis 生命周期(done 写入 / 空值归一 / settle 保留 / close 复位)')
+}
+
+// c29. 0.3.0 模型目录:优先 remote.models.catalog(),不再调已移除的 session/modelCatalog RPC。
+{
+  let rpcCalls = 0
+  const ctx = {
+    connection: { rpc: { call: async () => { rpcCalls += 1; return { ok: true, value: { groups: [] } } } } },
+    remote: {
+      models: {
+        catalog: async () => ({
+          ok: true,
+          value: {
+            groups: [{ id: 'p', name: 'P', models: [{ id: 'm', name: 'M' }] }],
+            failures: [{ id: 'x', name: 'X', message: 'no key' }],
+          },
+        }),
+      },
+    },
+  }
+  const result = await fetchModelCatalog(ctx)
+  assert.equal(result.ok, true)
+  assert.equal(result.value.groups.length, 1)
+  assert.equal(result.value.groups[0].id, 'p')
+  assert.equal(result.value.failures.length, 1)
+  assert.equal(rpcCalls, 0, 'remote.models 可用时不得再走旧 RPC')
+  console.log('✓ c29 模型目录优先走 remote.models.catalog()')
+}
+
+// c30. 旧宿主(无 remote.models)回退 session/modelCatalog RPC。
+{
+  const calls = []
+  const ctx = {
+    connection: {
+      rpc: {
+        call: async (channel, endpoint, payload) => {
+          calls.push({ channel, endpoint, payload })
+          return { ok: true, value: { groups: [{ id: 'old', name: 'Old', models: [] }], failures: [] } }
+        },
+      },
+    },
+  }
+  const result = await fetchModelCatalog(ctx)
+  assert.equal(result.ok, true)
+  assert.equal(result.value.groups[0].id, 'old')
+  assert.deepEqual(calls, [{ channel: '/api', endpoint: 'session/modelCatalog', payload: { args: {} } }])
+  console.log('✓ c30 无 remote.models 时回退旧 session/modelCatalog RPC')
+}
+
+// c31. remote.models.catalog() 失败/抛错时如实返回失败,不向组件抛。
+{
+  const failing = { remote: { models: { catalog: async () => ({ ok: false, error: { message: 'catalog down' } }) } } }
+  const failed = await fetchModelCatalog(failing)
+  assert.equal(failed.ok, false)
+  assert.deepEqual(failed.error, { message: 'catalog down' })
+
+  const throwing = { remote: { models: { catalog: async () => { throw new Error('boom') } } } }
+  const thrown = await fetchModelCatalog(throwing)
+  assert.equal(thrown.ok, false)
+  assert.equal(thrown.error, 'boom')
+
+  const absent = await fetchModelCatalog(undefined)
+  assert.equal(absent.ok, false)
+  console.log('✓ c31 目录调用失败/异常折成失败结果,不抛给组件')
 }
 
 console.log('\ncontroller: all passed')
