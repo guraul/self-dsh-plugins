@@ -1,6 +1,6 @@
 {
   "name": "dsh-usage-panel",
-  "version": "0.2.3-fork.1",
+  "version": "0.2.3-fork.2",
   "upstream": "https://github.com/AlfredChaos/dsh-usage-panel",
   "description": "DeepSeek Harness 消耗统计插件：设置页「消耗统计」展示 Token 用量 KPI、半年活跃贡献热力图、按模型堆叠柱状图与模型环形图（Host 投影聚合 + 只读重算会话日志，永不写回）",
   "type": "module",
@@ -16,7 +16,7 @@
   },
   "dsh": {
     "engines": {
-      "dsh": ">=0.1.5-rc.1"
+      "dsh": ">=0.1.5-rc.1 <0.4.0-0"
     },
     "smoke": {
       "module": "./smoke.mjs",
@@ -33,6 +33,15 @@
         "@deepseek-ai/dsh-client-locale"
       ],
       "immediately": false
+    },
+    "compatibility": {
+      "dsh": ">=0.1.5-rc.1 <0.4.0-0",
+      "dshReleases": {
+        "0.3.0-rc.2": "compatible"
+      },
+      "dshDepth": {
+        "0.3.0-rc.2": "L3"
+      }
     }
   },
   "files": [
@@ -90,6 +99,7 @@
     "usage-statistics"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=20",
+    "dsh": ">=0.1.5-rc.1 <0.4.0-0"
   }
 }

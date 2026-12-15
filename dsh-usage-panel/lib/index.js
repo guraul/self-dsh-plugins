@@ -1561,9 +1561,9 @@ function apply(ctx) {
   if (homebase.source === "homebase") {
     console.log(tag, `external source: homebase (${homebase.url})`);
   }
-  const sq = ctx.get("sessionQuery");
-  const registry = ctx.get("sessionProjections");
-  const projCache = ctx.get("sessionProjectionCache");
+  let sq;
+  let registry;
+  let projCache;
   const connection = ctx.get("connection");
   const llm = ctx.get("llm");
   let workspaceRegistry;
@@ -1583,22 +1583,8 @@ function apply(ctx) {
     registryWaited = true;
     await Promise.race([registryReady, new Promise((r) => setTimeout(r, 1500))]);
   }
-  let mode = registry && projCache && sq ? "projection" : sq ? "scan" : "none";
-  console.log(
-    tag,
-    "boot: mode=" + mode,
-    "services: sessionQuery=" + Boolean(sq) + " sessionProjections=" + Boolean(registry) + " sessionProjectionCache=" + Boolean(projCache)
-  );
+  let mode = "none";
   let disposeUnit = null;
-  if (mode === "projection") {
-    try {
-      disposeUnit = registry.register(usagePanelProjectionDefinition);
-    } catch (err) {
-      console.warn(tag, "projection registration failed; falling back to full scan:", String(err?.message ?? err));
-      disposeUnit = null;
-      mode = "scan";
-    }
-  }
   let providerNames = {};
   if (llm && typeof llm.listProviders === "function") {
     Promise.resolve(llm.listProviders()).then((infos) => {
@@ -1608,6 +1594,59 @@ function apply(ctx) {
   let cache2 = null;
   let inflight = null;
   let disposed = false;
+  const disposeKey = Symbol.dispose;
+  function disposeObservation(observation) {
+    if (disposeKey === void 0) return;
+    const dispose = observation[disposeKey];
+    if (typeof dispose === "function") dispose.call(observation);
+  }
+  function usesNewColdRead() {
+    const query = sq;
+    const reg = registry;
+    return typeof query?.observeSession === "function" && typeof reg?.getProjections === "function";
+  }
+  function resolveMode() {
+    if (!sq) return "none";
+    if (registry) {
+      if (usesNewColdRead()) return "projection";
+      if (projCache && typeof projCache.coldSnapshot === "function") return "projection";
+    }
+    return "scan";
+  }
+  async function registerProjectionUnit() {
+    const registration = registry.register(usagePanelProjectionDefinition);
+    const thenable = registration;
+    if (thenable && typeof thenable.then === "function") {
+      const handle = await registration;
+      const dispose = handle?.dispose;
+      if (typeof dispose === "function") return () => {
+        void dispose.call(handle);
+      };
+    }
+    if (typeof registration === "function") return () => {
+      void registration();
+    };
+    return () => {
+    };
+  }
+  async function readProjectionFromObservation(id) {
+    const query = sq;
+    const reg = registry;
+    if (query === void 0 || reg === void 0) return void 0;
+    const observe = query.observeSession;
+    const getProjections = reg.getProjections;
+    if (typeof observe !== "function" || typeof getProjections !== "function") return void 0;
+    const observation = await observe.call(query, id, { projectionMode: "none" });
+    try {
+      if (observation.data === void 0) throw new Error("session observation did not expose data");
+      const snapshot = getProjections.call(reg, observation.data, ["usagePanel"]);
+      const value = snapshot.values?.usagePanel;
+      if (!value) return void 0;
+      return { value, inheritedEventCount: Number(observation.inheritedEventCount) || 0 };
+    } finally {
+      disposeObservation(observation);
+    }
+  }
   function logFailure(message) {
     console.warn(tag, message);
   }
@@ -1643,15 +1682,28 @@ function apply(ctx) {
         continue;
       }
       try {
-        const snap = await sq.readSession(id);
-        const projected = projCache.coldSnapshot(snap.session, snap.inheritedEventCount, snap.events);
-        const value = projected.values.usagePanel;
-        if (!value) {
-          sessionsPending += 1;
-          continue;
+        let value;
+        let inherited = 0;
+        if (usesNewColdRead()) {
+          const observed = await readProjectionFromObservation(id);
+          if (!observed) {
+            sessionsPending += 1;
+            continue;
+          }
+          value = observed.value;
+          inherited = observed.inheritedEventCount;
+        } else {
+          const snap = await sq.readSession(id);
+          const legacyCache = projCache;
+          const projected = legacyCache.coldSnapshot(snap.session, snap.inheritedEventCount, snap.events);
+          value = projected.values.usagePanel;
+          if (!value) {
+            sessionsPending += 1;
+            continue;
+          }
+          inherited = Number(snap.inheritedEventCount) || 0;
         }
         const depth = Number(header.delegationDepth) || 0;
-        const inherited = Number(snap.inheritedEventCount) || 0;
         a = mergeSessionValue(a, value, id, now, depth, inherited, archived.has(String(id)));
         sessionsOk += 1;
       } catch (err) {
@@ -1800,15 +1852,43 @@ function apply(ctx) {
       );
     }
   });
-  startScan().then((o) => {
+  ctx.inject(["sessionQuery"], (sctx) => {
+    sq = sctx.get("sessionQuery");
+    registry = sctx.get("sessionProjections");
+    projCache = sctx.get("sessionProjectionCache");
+    mode = resolveMode();
     console.log(
       tag,
-      "first scan done:",
-      "mode=" + o.coverage.mode,
-      "sessions=" + o.coverage.sessionsTotal + "/" + o.coverage.sessionsOk + " (failed " + o.coverage.sessionsFailed + ", pending " + o.coverage.sessionsPending + ")",
-      "withUsage=" + o.allTime.sessionCount,
-      "dataRange=" + (o.coverage.from === null ? "-" : new Date(o.coverage.from).toISOString()) + ".." + (o.coverage.to === null ? "-" : new Date(o.coverage.to).toISOString())
+      "boot: mode=" + mode,
+      "services: sessionQuery=" + Boolean(sq) + " sessionProjections=" + Boolean(registry) + " sessionProjectionCache=" + Boolean(projCache)
     );
+    void (async () => {
+      if (mode === "projection" && registry) {
+        try {
+          const release = await registerProjectionUnit();
+          if (disposed) {
+            release();
+            return;
+          }
+          disposeUnit = release;
+        } catch (err) {
+          console.warn(tag, "projection registration failed; falling back to full scan:", String(err?.message ?? err));
+          disposeUnit = null;
+          mode = "scan";
+        }
+      }
+      if (disposed) return;
+      const o = await startScan();
+      if (disposed) return;
+      console.log(
+        tag,
+        "first scan done:",
+        "mode=" + o.coverage.mode,
+        "sessions=" + o.coverage.sessionsTotal + "/" + o.coverage.sessionsOk + " (failed " + o.coverage.sessionsFailed + ", pending " + o.coverage.sessionsPending + ")",
+        "withUsage=" + o.allTime.sessionCount,
+        "dataRange=" + (o.coverage.from === null ? "-" : new Date(o.coverage.from).toISOString()) + ".." + (o.coverage.to === null ? "-" : new Date(o.coverage.to).toISOString())
+      );
+    })();
   });
   const stopTimer = ctx.interval(() => {
     if (!inflight) startScan();

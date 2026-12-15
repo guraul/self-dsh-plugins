@@ -4,12 +4,13 @@
  * 两条行为断言：
  *   1. `usagePanel-fold`：插件自己的投影单元（`src/host/projection-unit.ts`）在 fixture
  *      事件上折出正确的 `usagePanel` 值 —— 纯函数层，任何机器都能跑；
- *   2. `coldSnapshot`：用**宿主实际安装的那份** `@deepseek-ai/dsh-session-projection[-cache]`
- *      启动 registry + cache，注册本插件的投影定义，再走真实 `coldSnapshot(header, 0, events)`
- *      冷读路径，断言返回值里的 `usagePanel`。
+ *   2. `coldSnapshot`：用**宿主实际安装的那份**投影/数据服务注册本插件投影定义，
+ *      走真实冷读路径断言 `usagePanel`。dsh 0.3.0 移除了
+ *      `SessionProjectionCache.coldSnapshot()`，改为 registry 的
+ *      `getProjections(data)`；旧宿主仍走 `coldSnapshot`，两条路径按宿主 API 自动选择。
  *
- * 为什么能抓漂移：宿主升级后若 `coldSnapshot` 签名 / `ProjectionDefinition` 形状 /
- * wire 契约变了，第 2 条会直接红——这正是「插件装上了但统计永远是 0」那类静默故障。
+ * 为什么能抓漂移：宿主升级后若投影注册常态、ProjectionDefinition 形状或冷读 API
+ * 变了，第 2 条会直接红——这正是「插件装上了但统计永远是 0」那类静默故障。
  * 只 import 宿主目录（`ctx.dshDir`）里的包，避免插件自己 devDependencies 里的旧副本
  * 把版本差异洗成假绿。
  */
@@ -126,13 +127,41 @@ export async function run(ctx = {}) {
   await check('coldSnapshot', async () => {
     const dshDir = typeof ctx.dshDir === 'string' && ctx.dshDir !== '' ? ctx.dshDir : undefined
     if (dshDir === undefined) {
-      throw new Error('ctx.dshDir 不可用：拿不到宿主安装目录，无法验证真实 coldSnapshot 冷读路径')
+      throw new Error('ctx.dshDir 不可用：拿不到宿主安装目录，无法验证真实投影冷读路径')
     }
     const { Context, Service } = await importFromHost(dshDir, '@deepseek-ai/cordis')
     const { SessionProjectionRegistry } = await importFromHost(dshDir, '@deepseek-ai/dsh-session-projection')
-    const { SessionProjectionCache } = await importFromHost(dshDir, '@deepseek-ai/dsh-session-projection-cache')
 
-    // 只提供 coldSnapshot 需要的最小宿主面：存储域的 table、sessions.get/flush。
+    if (typeof SessionProjectionRegistry.prototype.getProjections === 'function') {
+      // dsh ≥0.3.0：真实 SessionData + registry；先等 register（0.3.0 返回可等待句柄），
+      // 再用 ReadonlyArraySessionData 把 fixture 事件懒折进 getProjections。
+      const { PersistedSessionDataService } = await importFromHost(dshDir, '@deepseek-ai/dsh-session-data-persisted')
+      const { ReadonlyArraySessionData } = await importFromHost(dshDir, '@deepseek-ai/dsh-session-data')
+      const host = new Context()
+      await host.plugin(PersistedSessionDataService)
+      await host.plugin(SessionProjectionRegistry)
+      const handle = await host.sessionProjections.register(usagePanelProjectionDefinition)
+      try {
+        const data = new ReadonlyArraySessionData({ header: HEADER, inheritedEventCount: 0, events: EVENTS }, host.sessionData)
+        const snapshot = host.sessionProjections.getProjections(data, ['usagePanel'])
+        const value = snapshot.values.usagePanel
+        if (value === undefined) throw new Error('getProjections 没有产出 usagePanel 值（投影定义没被宿主认领）')
+        const problems = diffUsage(value)
+        if (snapshot.asOfSeq !== EXPECTED.asOfSeq) problems.push(`asOfSeq=${String(snapshot.asOfSeq)}≠${String(EXPECTED.asOfSeq)}`)
+        return {
+          ok: problems.length === 0,
+          detail: problems.length === 0
+            ? `dsh ${String(ctx.dshVersion ?? 'unknown')}：asOfSeq=${String(snapshot.asOfSeq)} totals=${JSON.stringify(value.current.totals)}`
+            : problems.join('; '),
+        }
+      } finally {
+        await handle.dispose()
+        await host.fiber.dispose()
+      }
+    }
+
+    const { SessionProjectionCache } = await importFromHost(dshDir, '@deepseek-ai/dsh-session-projection-cache')
+    // 旧宿主：只提供 coldSnapshot 需要的最小宿主面：存储域的 table、sessions.get/flush。
     const rows = new Map()
     const table = { get: (id) => rows.get(id), put: async (id, record) => { rows.set(id, record) } }
     class SmokeDomains extends Service {
