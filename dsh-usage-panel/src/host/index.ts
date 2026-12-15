@@ -46,9 +46,9 @@ export function apply(ctx: Context): void {
   if (homebase.source === 'homebase') {
     console.log(tag, `external source: homebase (${homebase.url})`)
   }
-  const sq = ctx.get('sessionQuery') as SessionQueryEngine | undefined
-  const registry = ctx.get('sessionProjections') as SessionProjectionRegistry | undefined
-  const projCache = ctx.get('sessionProjectionCache') as SessionProjectionCache | undefined
+  let sq: SessionQueryEngine | undefined
+  let registry: SessionProjectionRegistry | undefined
+  let projCache: SessionProjectionCache | undefined
   const connection = ctx.get('connection') as HostConnection | undefined
   const llm = ctx.get('llm') as HostLlm | undefined
   // workspaceRegistry is lazily activated: declaring it via ctx.inject spawns
@@ -74,27 +74,12 @@ export function apply(ctx: Context): void {
     await Promise.race([registryReady, new Promise((r) => setTimeout(r, 1500))])
   }
 
-  let mode: CoverageStats['mode'] =
-    registry && projCache && sq ? 'projection' : sq ? 'scan' : 'none'
-
-  console.log(
-    tag,
-    'boot: mode=' + mode,
-    'services: sessionQuery=' + Boolean(sq) + ' sessionProjections=' + Boolean(registry) + ' sessionProjectionCache=' + Boolean(projCache),
-  )
-
+  let mode: CoverageStats['mode'] = 'none'
   // Registration is an effect on this fiber: the unit's key disappears when
-  // the plugin unloads. Fail-soft: any registration problem drops to scan.
+  // the plugin unloads. dsh 0.3.0 made registration asynchronous and made the
+  // data services lazily activated; both are awaited before the first scan.
+  // Fail-soft: any registration problem drops to scan.
   let disposeUnit: (() => void) | null = null
-  if (mode === 'projection') {
-    try {
-      disposeUnit = registry!.register(usagePanelProjectionDefinition)
-    } catch (err) {
-      console.warn(tag, 'projection registration failed; falling back to full scan:', String((err as Error)?.message ?? err))
-      disposeUnit = null
-      mode = 'scan'
-    }
-  }
 
   let providerNames: Record<string, string> = {}
   if (llm && typeof llm.listProviders === 'function') {
@@ -108,6 +93,73 @@ export function apply(ctx: Context): void {
   let cache: { at: number; payload: Overview } | null = null
   let inflight: Promise<Overview> | null = null
   let disposed = false
+
+  type ObservedSession = {
+    data?: unknown
+    inheritedEventCount?: number
+  }
+  type NewProjectionRegistry = {
+    getProjections?: (data: unknown, keys?: readonly string[]) => { values: Record<string, unknown>; asOfSeq: number }
+  }
+  type NewSessionQuery = {
+    observeSession?: (id: SessionId, options?: { projectionMode?: 'all' | 'none' }) => Promise<ObservedSession>
+  }
+  type LegacyProjectionCache = {
+    coldSnapshot: (header: unknown, inheritedEventCount: number, events: readonly unknown[]) => { values: Record<string, unknown> }
+  }
+  const disposeKey = (Symbol as unknown as { dispose?: symbol }).dispose
+
+  function disposeObservation(observation: unknown): void {
+    if (disposeKey === undefined) return
+    const dispose = (observation as Record<PropertyKey, unknown>)[disposeKey]
+    if (typeof dispose === 'function') dispose.call(observation)
+  }
+
+  function usesNewColdRead(): boolean {
+    const query = sq as unknown as NewSessionQuery | undefined
+    const reg = registry as unknown as NewProjectionRegistry | undefined
+    return typeof query?.observeSession === 'function' && typeof reg?.getProjections === 'function'
+  }
+
+  function resolveMode(): CoverageStats['mode'] {
+    if (!sq) return 'none'
+    if (registry) {
+      if (usesNewColdRead()) return 'projection'
+      if (projCache && typeof (projCache as unknown as { coldSnapshot?: unknown }).coldSnapshot === 'function') return 'projection'
+    }
+    return 'scan'
+  }
+
+  async function registerProjectionUnit(): Promise<() => void> {
+    const registration = registry!.register(usagePanelProjectionDefinition) as unknown
+    const thenable = registration as { then?: unknown } | null
+    if (thenable && typeof thenable.then === 'function') {
+      const handle = await (registration as Promise<{ dispose?: () => Promise<void> | void }>)
+      const dispose = handle?.dispose
+      if (typeof dispose === 'function') return () => { void dispose.call(handle) }
+    }
+    if (typeof registration === 'function') return () => { void (registration as () => void)() }
+    return () => {}
+  }
+
+  async function readProjectionFromObservation(id: SessionId): Promise<{ value: unknown; inheritedEventCount: number } | undefined> {
+    const query = sq as unknown as NewSessionQuery | undefined
+    const reg = registry as unknown as NewProjectionRegistry | undefined
+    if (query === undefined || reg === undefined) return undefined
+    const observe = query.observeSession
+    const getProjections = reg.getProjections
+    if (typeof observe !== 'function' || typeof getProjections !== 'function') return undefined
+    const observation = await observe.call(query, id, { projectionMode: 'none' })
+    try {
+      if (observation.data === undefined) throw new Error('session observation did not expose data')
+      const snapshot = getProjections.call(reg, observation.data, ['usagePanel'])
+      const value = snapshot.values?.usagePanel
+      if (!value) return undefined
+      return { value, inheritedEventCount: Number(observation.inheritedEventCount) || 0 }
+    } finally {
+      disposeObservation(observation)
+    }
+  }
 
   function logFailure(message: string): void {
     console.warn(tag, message)
@@ -148,18 +200,34 @@ export function apply(ctx: Context): void {
         continue
       }
       try {
-        // dsh ≥0.1.5: coldSnapshot takes the caller-supplied complete log
-        // (meta + inheritedEventCount + events) — read it via sessionQuery.
-        const snap = await sq!.readSession(id)
-        const projected = projCache!.coldSnapshot(snap.session, snap.inheritedEventCount, snap.events)
-        const value = projected.values.usagePanel
-        if (!value) {
-          sessionsPending += 1 // cell not folded yet (no events / cold)
-          continue
+        let value: unknown
+        let inherited = 0
+        if (usesNewColdRead()) {
+          // dsh ≥0.3.0: SessionProjectionCache.coldSnapshot was removed. Observe
+          // the cold session (none = do not compute every registered unit) and
+          // fold only our unit through the registry's lazy projection read.
+          const observed = await readProjectionFromObservation(id)
+          if (!observed) {
+            sessionsPending += 1
+            continue
+          }
+          value = observed.value
+          inherited = observed.inheritedEventCount
+        } else {
+          // dsh ≤0.2.x: coldSnapshot takes the caller-supplied complete log
+          // (meta + inheritedEventCount + events) — read it via sessionQuery.
+          const snap = await sq!.readSession(id)
+          const legacyCache = projCache as unknown as LegacyProjectionCache
+          const projected = legacyCache.coldSnapshot(snap.session, snap.inheritedEventCount, snap.events)
+          value = projected.values.usagePanel
+          if (!value) {
+            sessionsPending += 1 // cell not folded yet (no events / cold)
+            continue
+          }
+          inherited = Number(snap.inheritedEventCount) || 0
         }
         const depth = Number((header as { delegationDepth?: unknown }).delegationDepth) || 0
-        const inherited = Number(snap.inheritedEventCount) || 0
-        a = mergeSessionValue(a, value, id, now, depth, inherited, archived.has(String(id)))
+        a = mergeSessionValue(a, value as Parameters<typeof mergeSessionValue>[1], id, now, depth, inherited, archived.has(String(id)))
         sessionsOk += 1
       } catch (err) {
         sessionsFailed += 1
@@ -332,16 +400,43 @@ export function apply(ctx: Context): void {
       },
     })
 
-  // Warm up the moment the plugin loads.
-  startScan().then((o) => {
+  // dsh 0.3.0 activates the query/projection services after this plugin's
+  // apply; read them from an injected child context instead of one-shot
+  // ctx.get (which left mode=none and the page permanently empty).
+  ctx.inject(['sessionQuery'], (sctx) => {
+    sq = (sctx as unknown as { get(name: string): unknown }).get('sessionQuery') as SessionQueryEngine | undefined
+    registry = (sctx as unknown as { get(name: string): unknown }).get('sessionProjections') as SessionProjectionRegistry | undefined
+    projCache = (sctx as unknown as { get(name: string): unknown }).get('sessionProjectionCache') as SessionProjectionCache | undefined
+    mode = resolveMode()
     console.log(
       tag,
-      'first scan done:',
-      'mode=' + o.coverage.mode,
-      'sessions=' + o.coverage.sessionsTotal + '/' + o.coverage.sessionsOk + ' (failed ' + o.coverage.sessionsFailed + ', pending ' + o.coverage.sessionsPending + ')',
-      'withUsage=' + o.allTime.sessionCount,
-      'dataRange=' + (o.coverage.from === null ? '-' : new Date(o.coverage.from).toISOString()) + '..' + (o.coverage.to === null ? '-' : new Date(o.coverage.to).toISOString()),
+      'boot: mode=' + mode,
+      'services: sessionQuery=' + Boolean(sq) + ' sessionProjections=' + Boolean(registry) + ' sessionProjectionCache=' + Boolean(projCache),
     )
+    void (async () => {
+      if (mode === 'projection' && registry) {
+        try {
+          const release = await registerProjectionUnit()
+          if (disposed) { release(); return }
+          disposeUnit = release
+        } catch (err) {
+          console.warn(tag, 'projection registration failed; falling back to full scan:', String((err as Error)?.message ?? err))
+          disposeUnit = null
+          mode = 'scan'
+        }
+      }
+      if (disposed) return
+      const o = await startScan()
+      if (disposed) return
+      console.log(
+        tag,
+        'first scan done:',
+        'mode=' + o.coverage.mode,
+        'sessions=' + o.coverage.sessionsTotal + '/' + o.coverage.sessionsOk + ' (failed ' + o.coverage.sessionsFailed + ', pending ' + o.coverage.sessionsPending + ')',
+        'withUsage=' + o.allTime.sessionCount,
+        'dataRange=' + (o.coverage.from === null ? '-' : new Date(o.coverage.from).toISOString()) + '..' + (o.coverage.to === null ? '-' : new Date(o.coverage.to).toISOString()),
+      )
+    })()
   })
 
   // Keep-warm: light periodic rescan so the cached payload never goes stale.
