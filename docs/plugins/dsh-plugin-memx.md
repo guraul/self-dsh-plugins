@@ -50,6 +50,9 @@ memx 记忆能力接进 DSH 的**薄壳**：注入 / 捕获 / 提炼 / 写盘这
    `id: memx`；取值要传**函数**由页面现取，不要在 `apply` 时取快照闭包进组件——宿主下发设置项的时机
    与本插件激活顺序无关。同理 `inject` 必须单独声明 `remote.session`（只写 `remote` 时访问
    `ctx.remote.session` 会抛 `cannot get property "remote.session" without inject`，线上白屏的真凶）。
+   模型目录接口在 0.3.0 改为 `remote.models.catalog()`：`remote.models` 必须用**独立的可选
+   `ctx.inject`** 捕获（不能并进主 inject，否则旧宿主永远等不到该命名空间）；缺席时回退
+   `session.modelCatalog()`，两者都缺才报「没有可用的模型目录接口」。
 6. **memx 仓路径是硬编码的。** `lib/index.js` 里 `MEMX_ROOT = "/Users/gubin/workspace/memx/"`，
    memx 仓换位置或不存在时宿主侧加载会失败，不是静默降级。
 

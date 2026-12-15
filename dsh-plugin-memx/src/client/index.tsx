@@ -19,12 +19,15 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import { createMemorySettings, LLM_SETTINGS_ENTRY_ID, SETTINGS_ENTRY_ID, type LlmPiAiSettingsValue, type MemxSettingsValue } from './MemorySettings.js'
+import { resolveModelCatalog, type LegacySessionFace, type RemoteModelsFace } from './catalog.js'
 
 export const name = 'dsh-plugin-memx-client'
 
 /** 页面必需的服务：缺任何一个这一页都无从渲染。
  * `remote.session` 必须单独声明——只写 `remote` 时访问 `ctx.remote.session` 会抛
- * `cannot get property "remote.session" without inject`（线上白屏的真凶）。 */
+ * `cannot get property "remote.session" without inject`（线上白屏的真凶）。
+ * 0.3.0 起模型目录改走 `remote.models`，它必须用**独立的可选 inject** 单独捕获
+ * （见 apply），不能并进这里：旧宿主没有该命名空间，主 inject 会一直等它。 */
 export const inject = ['slots', 'remote', 'remote.session', 'configForms']
 
 /** 设置页 id（导航键）。 */
@@ -34,12 +37,23 @@ const SECTION_ID = 'memx-memory'
 const SECTION_ORDER = 60
 
 export function apply(ctx: ClientContext): void {
+  // 0.3.0 起 `remote.session.modelCatalog()` 已移除，模型目录改走
+  // `remote.models.catalog()`。按命名空间单独 inject：旧宿主没有 `remote.models`
+  // 时独立回调不触发，也不会拖住整个插件的激活；此时回退旧接口。
+  let remoteModels: RemoteModelsFace | undefined
+  ctx.inject(['remote', 'remote.models'], (rctx) => {
+    remoteModels = (rctx as unknown as { remote?: { models?: RemoteModelsFace } }).remote?.models
+  })
+
+  const loadCatalog = () =>
+    resolveModelCatalog(remoteModels, (ctx.remote as unknown as { session?: LegacySessionFace }).session)
+
   const Section = createMemorySettings({
     // 取值函数：每次渲染现取，宿主还没下发设置项时返回 undefined（页面会显示状态并重试）。
     formFor: () => ctx.configForms.get<MemxSettingsValue>(SETTINGS_ENTRY_ID),
     // 模型选项主来源（官方 llm-pi-ai 的配置 providers）；同样现取，缺失时页面降级。
     llmFormFor: () => ctx.configForms.get<LlmPiAiSettingsValue>(LLM_SETTINGS_ENTRY_ID),
-    loadCatalog: () => ctx.remote.session.modelCatalog(),
+    loadCatalog,
   })
 
   ctx.slots.inject('settings.section', () =>

@@ -509,18 +509,37 @@ function MemorySettingsForm({ form, llmFormFor, loadCatalog }) {
   ] });
 }
 
+// src/client/catalog.ts
+function resolveModelCatalog(remoteModels, legacySession) {
+  if (typeof remoteModels?.catalog === "function") {
+    return remoteModels.catalog().then((raw) => {
+      const result = raw;
+      if (result?.ok === true) return result.value ?? {};
+      const error = result?.error;
+      throw new Error(typeof error === "string" ? error : error?.message ?? "\u6A21\u578B\u76EE\u5F55\u54CD\u5E94\u683C\u5F0F\u4E0D\u652F\u6301");
+    });
+  }
+  if (typeof legacySession?.modelCatalog === "function") return legacySession.modelCatalog();
+  return Promise.reject(new Error("\u5F53\u524D DSH \u7248\u672C\u6CA1\u6709\u53EF\u7528\u7684\u6A21\u578B\u76EE\u5F55\u63A5\u53E3"));
+}
+
 // src/client/index.tsx
 var name = "dsh-plugin-memx-client";
 var inject = ["slots", "remote", "remote.session", "configForms"];
 var SECTION_ID = "memx-memory";
 var SECTION_ORDER = 60;
 function apply(ctx) {
+  let remoteModels;
+  ctx.inject(["remote", "remote.models"], (rctx) => {
+    remoteModels = rctx.remote?.models;
+  });
+  const loadCatalog = () => resolveModelCatalog(remoteModels, ctx.remote.session);
   const Section = createMemorySettings({
     // 取值函数：每次渲染现取，宿主还没下发设置项时返回 undefined（页面会显示状态并重试）。
     formFor: () => ctx.configForms.get(SETTINGS_ENTRY_ID),
     // 模型选项主来源（官方 llm-pi-ai 的配置 providers）；同样现取，缺失时页面降级。
     llmFormFor: () => ctx.configForms.get(LLM_SETTINGS_ENTRY_ID),
-    loadCatalog: () => ctx.remote.session.modelCatalog()
+    loadCatalog
   });
   ctx.slots.inject(
     "settings.section",
