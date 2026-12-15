@@ -17,7 +17,7 @@
   - 12:00 Asia/Shanghai（与 REQ-003 约定一致）；macOS 的 StartCalendarInterval 跟系统时区走，
     本机已在 CST，无需额外设置。
   - RunAtLoad=false：开机不补跑；漏采由 collect.mjs 的 --days 2 窗口兜住（每次采 T-1 与 T-2）。
-  - node 路径钉死 nvm v24.21.0：launchd 的 PATH 不含 nvm。
+  - node 路径钉死 nvm v24.24.0：launchd 的 PATH 不含 nvm。
 -->
 <plist version="1.0">
 <dict>
@@ -26,7 +26,7 @@
 
   <key>ProgramArguments</key>
   <array>
-    <string>/Users/gubin/.nvm/versions/node/v24.21.0/bin/node</string>
+    <string>/Users/gubin/.nvm/versions/node/v24.24.0/bin/node</string>
     <string>/Users/gubin/workspace/self-dsh-plugins/scripts/token-sync/collect.mjs</string>
     <string>--days</string>
     <string>2</string>
