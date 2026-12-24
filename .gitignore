@@ -49,7 +49,6 @@
 !/dsh-prompt-optimizer/
 !/dsh-subagent-policy-fallback/
 !/dsh-subagents/
-!/dsh-usage-panel/
 
 # ============================================================
 # 以下内容一律不入库
