@@ -9,12 +9,23 @@
 # 用法：
 #   ops/dsh-web-restart.sh --check    # 只打印现状与建议动作（含「其它 dsh 宿主」），不做任何操作
 #   ops/dsh-web-restart.sh            # 重启：job 在管 → kickstart；job 不在管 → bootstrap
+#   ops/dsh-web-restart.sh --reload-plist # 强制按磁盘 plist 重载：bootout → 等 job 消失 → bootstrap（失败短重试）
+#   ops/dsh-web-restart.sh --delay <秒>   # 把重启排给脱离当前 dsh 宿主进程树的临时 LaunchAgent helper，立即返回 0
 #   ops/dsh-web-restart.sh --force    # 结束所有非 launchd 的 dsh 进程（占 3080 的 + 其它端口的）再重启
 #   ops/dsh-web-restart.sh --print-url-file   # 只打印 .dsh-web/url.txt 的绝对路径（双击入口用它定位）
 #   ops/dsh-web-restart.sh --help
 #
 # 行为要点：
 #   * LABEL / PORT / ROOT 都从本脚本推导，日志追加 .dsh-web/restart.log（带时间戳）；
+#   * --reload-plist：无论 job 是否在管，先 bootout，轮询 launchctl print 直到 job 真正消失
+#     （超时退 1，不在 job 仍存在时 bootstrap）；再 bootstrap，失败自动短重试（覆盖 37/5 竞态），
+#     重试耗尽退 1。不带该参数时保持原行为（在管 kickstart -k，不在管 bootstrap）；
+#   * --delay <秒>：生成临时 LaunchAgent job（label 独立于 dsh web job）执行延迟 helper，
+#     到期后按原参数（保留 --force / --reload-plist）调本脚本重启；helper 结束时先删临时 plist/脚本，
+#     最后自 bootout 清理 job；主命令立即返回 0。非法参数明确报错；
+#   * 仅测试用的环境变量覆盖：DSH_WEB_LAUNCHCTL / DSH_WEB_PS / DSH_WEB_CHMOD /
+#     DSH_WEB_LSOF / DSH_WEB_CURL，以及等待/重试参数 DSH_WEB_BOOTOUT_POLLS /
+#     DSH_WEB_BOOTOUT_INTERVAL / DSH_WEB_BOOTSTRAP_ATTEMPTS / DSH_WEB_BOOTSTRAP_INTERVAL；
 #   * 野宿主：argv[0] 是 `*/dsh`（或 argv[0] 是 node 且 argv[1] 是 `*/dsh`）、带 `--port`、
 #     且不是 launchd 声明的那个 pid 的 LISTEN 进程——**不做「命令行含 dsh 字样」的子串匹配**，
 #     否则提示词里提到 dsh 的无关进程会被误判（2026-11-16 实测），--force 下就被误杀。
@@ -55,14 +66,22 @@ STRAY_N=0
 STRAY_PIDS=""
 STRAY_OUT=""
 
-LAUNCHCTL="/bin/launchctl"
-PS_BIN="/bin/ps"
-CHMOD_BIN="/bin/chmod"
-LSOF="$(command -v lsof || true)"
-CURL="$(command -v curl || true)"
+LAUNCHCTL="${DSH_WEB_LAUNCHCTL:-/bin/launchctl}"
+PS_BIN="${DSH_WEB_PS:-/bin/ps}"
+CHMOD_BIN="${DSH_WEB_CHMOD:-/bin/chmod}"
+LSOF="${DSH_WEB_LSOF:-$(command -v lsof || true)}"
+CURL="${DSH_WEB_CURL:-$(command -v curl || true)}"
+
+# 等待 / 重试参数（默认值用于真机；测试可用环境变量缩短）
+BOOTOUT_POLLS="${DSH_WEB_BOOTOUT_POLLS:-15}"
+BOOTOUT_INTERVAL="${DSH_WEB_BOOTOUT_INTERVAL:-1}"
+BOOTSTRAP_ATTEMPTS="${DSH_WEB_BOOTSTRAP_ATTEMPTS:-5}"
+BOOTSTRAP_INTERVAL="${DSH_WEB_BOOTSTRAP_INTERVAL:-1}"
 
 CHECK_ONLY=0
 FORCE=0
+RELOAD_PLIST=0
+DELAY_SECS=""
 
 # ---------------------------------------------------------------- 输出工具
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
@@ -414,7 +433,39 @@ ensure_plist() { # job 不存在时：把 plist 装到 ~/Library/LaunchAgents/
   log "已把 plist 复制到 ${PLIST_DST}"
 }
 
+reload_plist_start() { # --reload-plist：bootout → 等 job 消失 → bootstrap（失败短重试）
+  local polls=0 attempt=1
+  ensure_plist
+  log "reload-plist：bootout ${DOMAIN}/${LABEL}（强制按磁盘 plist 重载）"
+  "${LAUNCHCTL}" bootout "${DOMAIN}/${LABEL}" >/dev/null 2>&1 || true
+  while job_exists; do
+    if [ "${polls}" -ge "${BOOTOUT_POLLS}" ]; then
+      err "bootout 后等待 job 消失超时（已轮询 ${BOOTOUT_POLLS} 次）：${DOMAIN}/${LABEL}；不执行 bootstrap"
+      exit 1
+    fi
+    sleep "${BOOTOUT_INTERVAL}"
+    polls=$((polls + 1))
+  done
+  while :; do
+    log "bootstrap ${DOMAIN} ${PLIST_DST}（第 ${attempt}/${BOOTSTRAP_ATTEMPTS} 次）"
+    if "${LAUNCHCTL}" bootstrap "${DOMAIN}" "${PLIST_DST}"; then
+      return 0
+    fi
+    if [ "${attempt}" -ge "${BOOTSTRAP_ATTEMPTS}" ]; then
+      err "launchctl bootstrap 失败（已尝试 ${attempt} 次）"
+      exit 1
+    fi
+    warn "launchctl bootstrap 第 ${attempt} 次失败（可能是 launchd 清理竞态 37/5），${BOOTSTRAP_INTERVAL} 秒后重试"
+    sleep "${BOOTSTRAP_INTERVAL}"
+    attempt=$((attempt + 1))
+  done
+}
+
 start_service() {
+  if [ "${RELOAD_PLIST}" -eq 1 ]; then
+    reload_plist_start
+    return 0
+  fi
   if job_exists; then
     log "kickstart -k ${DOMAIN}/${LABEL}"
     if ! "${LAUNCHCTL}" kickstart -k "${DOMAIN}/${LABEL}"; then
@@ -525,11 +576,117 @@ do_restart() {
   log "=== 重启完成（退出码 0）==="
 }
 
+# ---------------------------------------------------------------- 延迟重启 helper
+sh_quote() { # 单引号 shell 转义
+  printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\''/g")"
+}
+
+xml_escape() {
+  printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' -e 's/"/\&quot;/g'
+}
+
+schedule_delayed_restart() { # $1 = 延迟秒数；生成并加载临时 LaunchAgent helper，立即返回
+  local delay="$1" helper_label helper_dir helper_plist helper_script helper_log
+  local main_path helper_args home_val path_val
+  helper_label="${LABEL}.restart-delay-$$"
+  helper_dir="${HOME}/Library/LaunchAgents/.${helper_label}.d"
+  helper_plist="${HOME}/Library/LaunchAgents/${helper_label}.plist"
+  helper_script="${helper_dir}/run.sh"
+  helper_log="${helper_dir}/helper.log"
+  main_path="${SCRIPT_DIR}/$(basename "$0")"
+
+  helper_args=""
+  if [ "${FORCE}" -eq 1 ]; then helper_args="${helper_args} --force"; fi
+  if [ "${RELOAD_PLIST}" -eq 1 ]; then helper_args="${helper_args} --reload-plist"; fi
+
+  mkdir -p "${helper_dir}" "$(dirname "${helper_plist}")"
+  "${CHMOD_BIN}" 700 "${helper_dir}" 2>/dev/null || true
+  rm -f "${helper_plist}" 2>/dev/null || true
+
+  {
+    printf '#!/bin/bash\n'
+    printf 'set -u\n'
+    printf 'HELPER_LABEL=%s\n' "$(sh_quote "${helper_label}")"
+    printf 'HELPER_PLIST=%s\n' "$(sh_quote "${helper_plist}")"
+    printf 'HELPER_DIR=%s\n' "$(sh_quote "${helper_dir}")"
+    printf 'DOMAIN=%s\n' "$(sh_quote "${DOMAIN}")"
+    printf 'LAUNCHCTL=%s\n' "$(sh_quote "${LAUNCHCTL}")"
+    printf 'HELPER_LOG=%s\n' "$(sh_quote "${helper_log}")"
+    cat <<'EOF'
+cleanup() { # 先删临时 plist/目录，最后自 bootout，避免被自己中断而漏清理
+  rm -f -- "${HELPER_PLIST}" 2>/dev/null || true
+  rm -rf -- "${HELPER_DIR}" 2>/dev/null || true
+  "${LAUNCHCTL}" bootout "${DOMAIN}/${HELPER_LABEL}" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+EOF
+    printf 'sleep %s\n' "${delay}"
+    printf '%s%s >>%s 2>&1\n' "$(sh_quote "${main_path}")" "${helper_args}" "$(sh_quote "${helper_log}")"
+    printf 'rc=$?\n'
+    printf 'exit "${rc}"\n'
+  } >"${helper_script}"
+  "${CHMOD_BIN}" 700 "${helper_script}" 2>/dev/null || true
+
+  home_val="${HOME:-}"
+  if [ -n "${PATH:-}" ]; then path_val="${PATH}"; else path_val="/usr/bin:/bin:/usr/sbin:/sbin"; fi
+  cat >"${helper_plist}" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>$(xml_escape "${helper_label}")</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>$(xml_escape "${helper_script}")</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <false/>
+  <key>StandardOutPath</key>
+  <string>$(xml_escape "${helper_log}")</string>
+  <key>StandardErrorPath</key>
+  <string>$(xml_escape "${helper_log}")</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HOME</key>
+    <string>$(xml_escape "${home_val}")</string>
+    <key>PATH</key>
+    <string>$(xml_escape "${path_val}")</string>
+  </dict>
+</dict>
+</plist>
+EOF
+  "${CHMOD_BIN}" 644 "${helper_plist}" 2>/dev/null || true
+
+  if ! "${LAUNCHCTL}" bootstrap "${DOMAIN}" "${helper_plist}"; then
+    rm -f "${helper_plist}" 2>/dev/null || true
+    rm -rf "${helper_dir}" 2>/dev/null || true
+    err "排定延迟重启失败：launchctl bootstrap ${helper_plist}"
+    exit 1
+  fi
+  log "=== 已排定 ${delay} 秒后重启（helper job ${helper_label}，参数：${helper_args:-无}）==="
+}
+
 # ---------------------------------------------------------------- 主流程
 while [ $# -gt 0 ]; do
   case "$1" in
     --check) CHECK_ONLY=1; shift ;;
     --force) FORCE=1; shift ;;
+    --reload-plist) RELOAD_PLIST=1; shift ;;
+    --delay)
+      if [ $# -lt 2 ]; then
+        err "--delay 需要正整数秒数"
+        exit 1
+      fi
+      case "$2" in
+        ''|0*|*[!0-9]*) err "--delay 需要正整数秒，收到：$2"; exit 1 ;;
+      esac
+      DELAY_SECS="$2"
+      shift 2
+      ;;
     --print-url-file) say "${URL_TXT}"; exit 0 ;;
     --help|-h) usage ;;
     *) err "未知参数：$1（用 --help 查看用法）"; exit 1 ;;
@@ -537,6 +694,10 @@ while [ $# -gt 0 ]; do
 done
 
 if [ "${CHECK_ONLY}" -eq 1 ]; then
+  if [ -n "${DELAY_SECS}" ]; then
+    err "--delay 不能与 --check 同用"
+    exit 1
+  fi
   do_check
   exit 0
 fi
@@ -544,6 +705,11 @@ fi
 if [ ! -x "${LAUNCHCTL}" ]; then
   err "找不到 ${LAUNCHCTL}"
   exit 1
+fi
+
+if [ -n "${DELAY_SECS}" ]; then
+  schedule_delayed_restart "${DELAY_SECS}"
+  exit 0
 fi
 
 do_restart

@@ -42,7 +42,7 @@
 | 术语口径（角色 / 接入形态 / provider） | [`GLOSSARY.md`](./GLOSSARY.md) |
 | 历史归档（已废弃的方案，仅存档） | [`docs/archive/`](./docs/archive/README.md) |
 | 某插件的安装 / 配置 / 已知限制（面向使用者） | 各插件目录的 `README.md` |
-| dsh web 重启（命令行） | [`ops/dsh-web-restart.sh`](./ops/dsh-web-restart.sh)（唯一重启入口：默认/`--force`/`--check`；**禁止在 dsh 会话里真跑**） |
+| dsh web 重启（命令行） | [`ops/dsh-web-restart.sh`](./ops/dsh-web-restart.sh)（唯一重启入口：默认/`--force`/`--reload-plist`/`--delay <秒>`/`--check`；**禁止在 dsh 会话里真跑**） |
 | dsh web 重启（双击） | [`ops/重启 dsh-web.command`](./ops/重启%20dsh-web.command)（Finder 双击即跑，无参数，等价 `dsh-web-restart.sh --force`；成功后自动用浏览器打开新地址） |
 | dsh 升级 / 回滚 / 备份恢复（重启走 ops/dsh-web-restart.sh） | [`ops/upgrade-dsh.sh`](./ops/upgrade-dsh.sh) + dsh-auto-upgrade 插件 |
 | DSH 版本兼容与版本豁免 | [`docs/plugins/dsh-plugin-product-subagents.md`](./docs/plugins/dsh-plugin-product-subagents.md)（发版纪律）+ [版本豁免](./docs/pipeline/README.md#版本豁免) |

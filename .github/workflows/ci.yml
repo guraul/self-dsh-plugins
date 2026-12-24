@@ -248,3 +248,7 @@ jobs:
 
       - name: token-sync 单测
         run: node --test scripts/token-sync/token-sync.test.mjs
+
+      # ops 重启脚本单测：假 launchctl/curl/lsof + 临时 HOME，不触碰真实 launchd / dsh web。
+      - name: ops 重启脚本单测
+        run: node --test test/dsh-web-restart.test.mjs
