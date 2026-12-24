@@ -1,11 +1,13 @@
 #!/bin/bash
 #
-# 重启 dsh-web.command — 双击用的重启入口（无参数）
+# 重启 dsh-web.command — 双击用的重启入口
 #
 # 为什么是 .command：macOS 里双击 .sh 只会用编辑器打开，双击 .command 才会交给终端执行。
 #
-# 行为：等价于执行同目录的 ./dsh-web-restart.sh --force
-#   * job 在管 → launchctl kickstart -k
+# 行为：
+#   * 无参数：等价于执行同目录的 ./dsh-web-restart.sh --force
+#   * 有参数：原样透传给 ./dsh-web-restart.sh（如 --reload-plist、--delay 10）
+#   * job 在管 → launchctl kickstart -k（或按 --reload-plist 重载 plist）
 #   * job 不在管 → 补 plist 后 bootstrap
 #   * 端口被非 launchd 进程占着 / 还有别的野宿主 → 先结束它们（野进程判定只认 dsh 入口）
 #   * 起来后等就绪、刷新 .dsh-web/url.txt，并自动用浏览器打开新地址
@@ -32,14 +34,19 @@ if [ ! -x "${MAIN}" ]; then
   exit 1
 fi
 
-echo "=== dsh web 重启（双击入口，等价 ./dsh-web-restart.sh --force）"
+if [ "$#" -gt 0 ]; then
+  echo "=== dsh web 重启（双击入口，透传参数：$*）"
+else
+  set -- --force
+  echo "=== dsh web 重启（双击入口，等价 ./dsh-web-restart.sh --force）"
+fi
 for i in 3 2 1; do
   printf '\r%d 秒后开始（Ctrl+C 可取消）… ' "${i}"
   sleep 1
 done
 printf '\r\033[K'
 
-"${MAIN}" --force
+"${MAIN}" "$@"
 RC=$?
 
 echo
