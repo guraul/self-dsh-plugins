@@ -1,8 +1,12 @@
 # token-sync · 三方 token 用量采集
 
+> **已停用（2026-12-24）**：随用量面板插件移除（#472），本采集链路停用。
+> 调度的 LaunchAgent `com.deepseek.dsh-token-sync` 已移除，homebase 侧端点/表已删除（guraul/homebase#219）。
+> 源码保留供参考，不再运行、不再采集。
+
 每天把 **dsh / codebuddy / opencode** 三方的 token 用量采集、归一化，写入 homebase 生产的 `token_usage_daily` 表。
 
-- 上游方案：[REQ-003](../../docs/requirements/token-usage-pipeline.md)
+- 上游方案：[REQ-003](../../docs/archive/requirements/token-usage-pipeline.md)
 - homebase 侧：表与端点见 [homebase#109](https://github.com/guraul/homebase/issues/109)
 
 ## 快速开始

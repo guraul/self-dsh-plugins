@@ -1,5 +1,9 @@
 # Token 用量归集（dsh / codebuddy / opencode → homebase）
 
+> **已停用（2026-12-24）**：随用量面板插件移除（#472），本链路停用。
+> 采集器源码 `scripts/token-sync/` 保留供参考、不删代码；调度的 LaunchAgent 已移除，homebase 端点/表已删除（guraul/homebase#219）。
+> 本文仅存档，请勿照它操作。
+
 > **状态：已实现（2026-11-02）** ｜ 关联：[#197](https://github.com/guraul/self-dsh-plugins/issues/197) ｜ 生产侧采集见 [#215](https://github.com/guraul/self-dsh-plugins/issues/215)（未开始）
 
 ## 0. 一句话
