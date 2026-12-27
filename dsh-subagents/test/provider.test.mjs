@@ -63,7 +63,6 @@ test('createProductProvider 返回规范句柄', async () => {
   assert.deepEqual(provider.capabilities, {
     agentOptions: false,
     agentPreset: false,
-    outputSchema: false,
     depthLimit: true,
   })
   const handle = await provider.start({ prompt: '审查一下' })

@@ -4,7 +4,7 @@
 > 提炼（2026-10-17，仓库统一治理 issue #1）。使用者文档仍以该 README 为准。
 
 - 目录：`dsh-im-bridge-workspaces/`　包名：**`@mhfire/dsh-im-bridge`**（目录名 ≠ 包名）
-- 来源：**fork** 自 npm 包 `@mhfire/dsh-im-bridge@0.4.4`，本地 fork 版本 `0.5.0-ws.5`；
+- 来源：**fork** 自 npm 包 `@mhfire/dsh-im-bridge@0.4.4`，本地 fork 版本 `0.5.0-ws.9`；
   上游原版说明见 `README.upstream.md`。
 - 改动范围：只加**多工作区列表与 `/ws` 切换**、**`/s` 会话切换**；其余行为（按企微窗口建 Agent、单聊一人一条、
   群聊共用一条、Settings 配置卡片、wecom-cli 办公层）与上游一致。
@@ -14,9 +14,11 @@
 | 路径 | 职责 |
 |---|---|
 | `src/workspace-router.ts` | 纯函数：命令解析 `parseWorkspaceCommand`、session key `sessionKeyForWorkspace`、选择器 `resolveWorkspaceSelector`（**不 import DSH/Cordis，可单测**） |
+| `src/workspace-compat.ts` | 纯函数 `workspaceDirectory()` / `workspaceDirectoryStatus()`：读工作区目录与状态，兼容 ≤ 0.3 的 `Workspace.path`/`status()` 与 0.4+ 的 `defaultEnvironmentId`/`environments.mainDirectory()` |
 | `src/persistence-compat.ts` | 纯函数 `persistedSessionHeaders()`：把 `sessionPersistence.list()` 的 `{ header, … }` 快照（0.2.1-rc.4～0.3.0-rc.2 实际形状）或扁平旧 header 归一化为 flat header |
 | `src/index.ts` | 绑定状态与持久化、`initWorkspaceBindings()`、`handleWorkspaceCommand()`、`ensureAgent(ref, binding, sessionKey)` 按工作区分流 |
 | `test/workspace-router.test.ts` | 上述纯函数的单测（Node 24 type stripping） |
+| `test/workspace-compat.test.ts` | 工作区目录/状态跨 0.3/0.4 形状归一化单测（issue #476） |
 | `test/persistence-compat.test.ts` | 快照/扁平 header 归一化单测（issue #463） |
 | `tsdown.host.ts` / `tsdown.client.ts` | host 出 `lib/index.js`，client 出 `lib/client.js` |
 | `lib/index.js` | **构建产物**（host 侧），由 `pnpm run build:host` 重建，入库供 profile 直接加载 |
@@ -100,6 +102,21 @@
   - **未验证**：真实企微端到端（缺 botId/secret，L4 业务链路未跑）；`wecomCli` 办公层注册/安装未端到端；
     插件 `devDependencies` 仍钉 React 18.3（按红线未改依赖与 lockfile），React 19 只在临时目录用下载的
     `@types/react@19.3.4` 做类型校验，运行时由浏览器模块表提供 React 19（实测无告警）。
+- ✅ `0.4.0-rc.1` 已放宽（`0.5.0-ws.9`，issue #476，深度 **L3**）：12 条 peer 追加 `|| ^0.4.0-rc.1`，
+  `dsh.compatibility.dsh`、`dshReleases`、`dshDepth` 同步登记。适配与验证：
+  - **工作区目录契约变更**：0.4.0-rc.1 的 `Workspace.path` 与 `Workspace.status()` 被移除，目录改由
+    `workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId)` 提供，成员归属不再看会话目录。
+    新增 `workspaceDirectory()` / `workspaceDirectoryStatus()`：目录优先读 legacy `path`，否则读默认环境的主目录；
+    状态优先用 legacy `status()`，否则由插件用 `existsSync` + `statSync` 检查目录；`routerEntries()` 把两类实体归一成
+    `/ws` 选择器/列表所需的 `path` 形状。`lib/index.js` 已用 `pnpm run build:host` 重建。
+  - **验证证据**：一次性 `DSH_HOME` **无豁免**装配（`plugin add` 退出 0 + `--dump-config` 命中 2 处）；
+    `dsh web` 启动日志含 `默认工作区: self-dsh-plugins (/Users/gubin/workspace/self-dsh-plugins)`（0.4 实体经环境表解出目录）
+    与「跳过启动: 缺少 botId/secret」，无插件报错；Playwright：`__DSH_BOOT__.release.version=0.4.0-rc.1`、
+    client 条目含本插件、插件页列出本插件与「企业微信桥接」、console 0 error/warning、无失败请求；
+    `pnpm test` 90/90、`pnpm run typecheck` 通过、0.4.0-rc.1 类型临时 `tsc` 0 错、
+    `build:host` + `smoke.mjs`（`dshDir` 指向 0.4.0-rc.1 包）5/5（`installModelSelection` arity=1，走单参数线）。
+  - **未验证**：真实企微端到端（缺 botId/secret，L4 业务链路未跑）；`/ws` 列表/switch 的真机交互只验到单测与
+    启动期的目录解析（未连企微发命令）。
 - 放宽前请重跑上面的装配验证（原 `install-check.sh` 已于 2026-11-05 删除，能力移交 `dsh-auto-upgrade` 的升级前试装）；**不要**用 `dsh plugin allow-version` 的版本豁免代替验证。
 
 ### 本机开发命令（依赖已装好时）

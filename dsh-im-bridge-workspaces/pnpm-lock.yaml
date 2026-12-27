@@ -12,40 +12,40 @@ importers:
         specifier: '*'
         version: 4.0.5(@deepseek-ai/cordis-plugin-include@1.0.10)(@deepseek-ai/cordis-plugin-loader@1.0.6)
       '@deepseek-ai/dsh-agent':
-        specifier: ^0.2.1-rc.2 || ^0.2.1-rc.4
+        specifier: ^0.2.1-rc.2 || ^0.2.1-rc.4 || ^0.3.0-rc.2 || ^0.4.0-rc.1
         version: 0.2.1-rc.4(@deepseek-ai/cordis@4.0.5)(@deepseek-ai/dsh-llm@0.2.1-rc.4(@deepseek-ai/cordis@4.0.5))(@deepseek-ai/dsh-scope@0.2.1-rc.4(@deepseek-ai/cordis@4.0.5))(@deepseek-ai/dsh-session-projection@0.2.1-rc.4(@deepseek-ai/cordis@4.0.5)(@deepseek-ai/dsh-session@0.2.1-rc.4(@deepseek-ai/cordis@4.0.5)(@deepseek-ai/dsh-scope@0.2.1-rc.4(@deepseek-ai/cordis@4.0.5))))(@deepseek-ai/dsh-session@0.2.1-rc.4(@deepseek-ai/cordis@4.0.5)(@deepseek-ai/dsh-scope@0.2.1-rc.4(@deepseek-ai/cordis@4.0.5)))(@deepseek-ai/dsh-system-prompt@0.2.1-rc.4(@deepseek-ai/cordis@4.0.5)(@deepseek-ai/dsh-llm@0.2.1-rc.4(@deepseek-ai/cordis@4.0.5))(@deepseek-ai/dsh-scope@0.2.1-rc.4(@deepseek-ai/cordis@4.0.5)))(@deepseek-ai/dsh-typert-protocol@0.2.1-rc.4(@deepseek-ai/cordis@4.0.5))(@deepseek-ai/dsh-util-values@0.2.1-rc.4(@deepseek-ai/cordis@4.0.5))
       '@deepseek-ai/dsh-client-locale':
-        specifier: ^0.2.1-rc.2 || ^0.2.1-rc.4
+        specifier: ^0.2.1-rc.2 || ^0.2.1-rc.4 || ^0.3.0-rc.2 || ^0.4.0-rc.1
         version: 0.2.1-rc.4(@deepseek-ai/cordis@4.0.5)
       '@deepseek-ai/dsh-client-store':
-        specifier: ^0.2.1-rc.2 || ^0.2.1-rc.4
+        specifier: ^0.2.1-rc.2 || ^0.2.1-rc.4 || ^0.3.0-rc.2 || ^0.4.0-rc.1
         version: 0.2.1-rc.4(@deepseek-ai/cordis@4.0.5)
       '@deepseek-ai/dsh-client-ui-plugin-manager':
-        specifier: ^0.2.1-rc.2 || ^0.2.1-rc.4
+        specifier: ^0.2.1-rc.2 || ^0.2.1-rc.4 || ^0.3.0-rc.2 || ^0.4.0-rc.1
         version: 0.2.1-rc.4(@deepseek-ai/cordis@4.0.5)
       '@deepseek-ai/dsh-client-ui-primitives':
-        specifier: ^0.2.1-rc.2 || ^0.2.1-rc.4
+        specifier: ^0.2.1-rc.2 || ^0.2.1-rc.4 || ^0.3.0-rc.2 || ^0.4.0-rc.1
         version: 0.2.1-rc.4(@deepseek-ai/cordis@4.0.5)
       '@deepseek-ai/dsh-client-ui-renderer':
-        specifier: ^0.2.1-rc.2 || ^0.2.1-rc.4
+        specifier: ^0.2.1-rc.2 || ^0.2.1-rc.4 || ^0.3.0-rc.2 || ^0.4.0-rc.1
         version: 0.2.1-rc.4(@deepseek-ai/cordis@4.0.5)
       '@deepseek-ai/dsh-client-ui-settings':
-        specifier: ^0.2.1-rc.2 || ^0.2.1-rc.4
+        specifier: ^0.2.1-rc.2 || ^0.2.1-rc.4 || ^0.3.0-rc.2 || ^0.4.0-rc.1
         version: 0.2.1-rc.4(@deepseek-ai/cordis@4.0.5)
       '@deepseek-ai/dsh-client-ui-slots':
-        specifier: ^0.2.1-rc.2 || ^0.2.1-rc.4
+        specifier: ^0.2.1-rc.2 || ^0.2.1-rc.4 || ^0.3.0-rc.2 || ^0.4.0-rc.1
         version: 0.2.1-rc.4(@deepseek-ai/cordis@4.0.5)
       '@deepseek-ai/dsh-llm':
-        specifier: ^0.2.1-rc.2 || ^0.2.1-rc.4
+        specifier: ^0.2.1-rc.2 || ^0.2.1-rc.4 || ^0.3.0-rc.2 || ^0.4.0-rc.1
         version: 0.2.1-rc.4(@deepseek-ai/cordis@4.0.5)
       '@deepseek-ai/dsh-session':
-        specifier: ^0.2.1-rc.2 || ^0.2.1-rc.4
+        specifier: ^0.2.1-rc.2 || ^0.2.1-rc.4 || ^0.3.0-rc.2 || ^0.4.0-rc.1
         version: 0.2.1-rc.4(@deepseek-ai/cordis@4.0.5)(@deepseek-ai/dsh-scope@0.2.1-rc.4(@deepseek-ai/cordis@4.0.5))
       '@deepseek-ai/dsh-session-title':
-        specifier: ^0.2.1-rc.2 || ^0.2.1-rc.4
+        specifier: ^0.2.1-rc.2 || ^0.2.1-rc.4 || ^0.3.0-rc.2 || ^0.4.0-rc.1
         version: 0.2.1-rc.4(217e0d69e64385102a2a1a24a68abf7b)
       '@deepseek-ai/dsh-settings':
-        specifier: ^0.2.1-rc.2 || ^0.2.1-rc.4
+        specifier: ^0.2.1-rc.2 || ^0.2.1-rc.4 || ^0.3.0-rc.2 || ^0.4.0-rc.1
         version: 0.2.1-rc.4(@deepseek-ai/cordis-plugin-include@1.0.10)(@deepseek-ai/cordis@4.0.5)(@deepseek-ai/dsh-app-boot@0.2.1-rc.4(@deepseek-ai/cordis-plugin-group@1.0.5(@deepseek-ai/cordis-plugin-loader@1.0.6)(@deepseek-ai/cordis@4.0.5))(@deepseek-ai/cordis-plugin-include@1.0.10)(@deepseek-ai/cordis-plugin-loader@1.0.6)(@deepseek-ai/cordis@4.0.5)(@deepseek-ai/dsh-home-paths@0.2.1-rc.4(@deepseek-ai/cordis@4.0.5))(@deepseek-ai/dsh-launch-environment@0.2.1-rc.4(@deepseek-ai/cordis@4.0.5)))(@deepseek-ai/dsh-brand@0.2.1-rc.4(@deepseek-ai/cordis@4.0.5))(@deepseek-ai/dsh-session@0.2.1-rc.4(@deepseek-ai/cordis@4.0.5)(@deepseek-ai/dsh-scope@0.2.1-rc.4(@deepseek-ai/cordis@4.0.5)))(@deepseek-ai/schemastery@3.18.5)(node-addon-require-builtin@0.1.9)
       '@deepseek-ai/schemastery':
         specifier: '*'

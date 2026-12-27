@@ -186,8 +186,9 @@ export function createProductProvider({ product, bin, timeoutMs, env = process.e
   return {
     name: providerName(product),
     inheritsParentContext: false,
-    // 四项如实声明：我们不用 agentOptions / agentPreset / outputSchema，只限制递归深度。
-    capabilities: { agentOptions: false, agentPreset: false, outputSchema: false, depthLimit: true },
+    // 如实声明：我们不用 agentOptions / agentPreset，只限制递归深度。
+    // 0.3.0-rc.4 起官方移除了 outputSchema 能力位（子代理不再有 structured_output），不再声明。
+    capabilities: { agentOptions: false, agentPreset: false, depthLimit: true },
     async start(request) {
       const started = Date.now()
       const task = requestTask(request)

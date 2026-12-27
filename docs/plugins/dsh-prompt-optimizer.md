@@ -460,3 +460,26 @@ node --check lib/index.js && node --check lib/client.js
 - L2/L3：同一 HOME 起 web，`window.__DSH_BOOT__.release.version = 0.3.0-rc.2`、无 `dsh-client-ui-settings-plugins`；设置导航出现「提示词优化」，卡片 11 行 / 3 组，模型目录请求为 `/api/models/catalog`、无 `session/modelCatalog`；发送栏 `.dsh-po-opt` 有草稿时启用，点击发出 `POST /dsh-prompt-optimizer/optimize` 并收到 SSE（临时 HOME 无 API key，返回 `MISSING_CREDENTIAL`，UI 正确进 error 态）；console error 0。按 0.3.0 类型跑 `tsc --noEmit` 0 错误；`pnpm test`（含新增 c29–c31 目录用例、s6 `settings.section` 用例）全绿。
 - 0.2.2-rc.5 回归：同一 profile 换旧宿主，`__DSH_BOOT__` 仍列旧设置包 → 仍走「内置插件」标签页；卡片渲染正常，模型目录走旧 `/api/session/modelCatalog`（200）；console error 0。
 - 未验证：无凭据下真实模型成功优化并写回草稿（只到 `MISSING_CREDENTIAL` 错误路径）、官方桌面端、0.2.2-rc.5 之前版本的真机回归（代码路径保留）。
+
+## 0.4.0-rc.1 兼容（issue #476）
+
+**声明**：`engines.dsh` 放宽为 `>=0.1.0-rc.7 <0.5.0-0`；`dsh.compatibility.dsh` 同步；
+`dshReleases['0.4.0-rc.1'] = 'compatible'`、`dshDepth = 'L3'`；版本 bump `0.6.1-fork.2 → 0.6.1-fork.3`。
+源码未改逻辑：`lib/` 构建产物沿用（客户端主 `inject` 仍为 `['slots', 'connection', 'remote']`）。
+
+**0.4.0 核对结论**：
+
+| 面 | 0.4.0-rc.1 现状 | 处理 |
+|---|---|---|
+| 设置/按钮槽位 | `settings.section`、`conversation.input.right`、`inputActions.setDraft` 仍在 | 无需改代码 |
+| 模型目录 | `remote.models.catalog()` 仍在（`models` Remote 命名空间，返回 `ModelCatalog` 形状不变） | 无需改代码；注入键仍写 `'remote.models'`——0.4 的 Cordis 4.3 把 `.` 归一化为 `remote:models`（兼容层 P19，无告警），而 0.3 的 Cordis 4.2 只认 `.`，所以保留 `.` 等放弃 0.3 支持时再迁 |
+| 服务/配置 | `webServer`、`llm.stream/listProviders/listModels/resolveModelInfo`、`settings.configure` 签名不变 | 无需改代码 |
+
+**验证证据（2026-12-27，Node 24.24.0 + `@deepseek-ai/dsh@0.4.0-rc.1`）**：
+
+- L1：一次性 HOME `dsh plugin --profile headless add <worktree>/dsh-prompt-optimizer` 无豁免通过，`--dump-config` 命中 2 处。
+- L2/L3：`dsh web` 启动日志含 `[dsh-prompt-optimizer] loaded, POST /dsh-prompt-optimizer/optimize`；Playwright：
+  `window.__DSH_BOOT__.release.version = 0.4.0-rc.1`、client 条目含 `@y1x1n/dsh-prompt-optimizer`、插件页列出本插件、
+  console error/warning 0、无失败请求；按 0.4.0-rc.1 类型（临时 tsconfig 指向 0.4 包）`tsc --noEmit` 0 错误；
+  `smoke.mjs` 4/4（`host-load` 用 0.4.0-rc.1 cordis 真加载、两条路由挂上）；`pnpm test` 全绿。
+- 未验证：真实模型成功优化并写回草稿（临时 HOME 无凭据）、发送栏按钮点击（本轮未建会话点按钮）、官方桌面端。

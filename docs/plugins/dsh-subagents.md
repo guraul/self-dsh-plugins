@@ -126,3 +126,31 @@ verdict 为 **L4**（该包无构建步骤，L3 编译期不适用），已写�
 
 真实调用形态 B 需要本机有 `opencode` 或 `codebuddy`，并且要用**完整权限**跑
 （受限沙盒下 `gh` 读不到系统钥匙串，会报「令牌无效」）。
+
+### dsh `0.4.0-rc.1` 兼容记录（2026-12-27，verdict **L4**，`dsh-plugin-subagents@0.2.3`，issue #476）
+
+- **声明**：`peerDependencies["@deepseek-ai/dsh-tools"]` 与 `dsh.compatibility.dsh` 追加
+  `|| ^0.4.0-rc.1`；`dshReleases["0.4.0-rc.1"] = "compatible"`、`dshDepth["0.4.0-rc.1"] = "L4"`；
+  版本 bump `0.2.2 → 0.2.3`。
+- **按 0.4 升级指南修掉的能力位**：`@deepseek-ai/dsh-subagent` 自 0.3.0-rc.4 起移除了
+  `SubagentCapabilities.outputSchema`（与 `SubagentStartRequest.outputSchema` / `SubagentResult.structured`）。
+  `provider.capabilities` 删掉 `outputSchema: false`，只声明 `agentOptions: false` / `agentPreset: false` / `depthLimit: true`
+  （0.3 线只在请求带 `outputSchema` 时才查这个能力位，删掉不影响 0.3）。
+- **0.4.0 源码核对**：`startExternal()` 仍把 spec 的未知顶层字段（`model` / `sessionId` / `permissionMode` / `cwd` / `parent`）
+  原样交给 `provider.start(request)`；外部 provider 返回的 `run.result` 原样成为 `activation.result`，额外的 `sessionId` 字段保留；
+  `ctx.subagents.registerProvider` / `startActivation`、`ctx.tools.register` / `defineTool`（`parameters` + `output.schema` + `render`）、
+  `exec.agent` / `exec.signal` 在 0.4.0-rc.1 仍可用。
+- **验证证据**：
+  - **L1（无豁免）**：一次性 `DSH_HOME` 里 `dsh plugin --profile headless add <worktree>/dsh-subagents` 退出 0，
+    `--dump-config` 命中 2 处（`dsh-plugin-subagents` 行）。
+  - **L2**：真 0.4.0-rc.1 headless 启动 stderr 为空、无 `[subagents]` 告警；web profile 一并挂载时无插件报错。
+  - **L4 行为级**：真 `0.4.0-rc.1` headless 宿主 + 本地假 OpenAI 协议 LLM（`llm-pi-ai` 指向 `127.0.0.1` 临时服务器驱动真实 agent loop）
+    + `config.products` 指向假 `codebuddy` 脚本（不消耗真实 CLI 配额），临时文件都在 `/tmp`、未入库：
+    `product_delegate`（role=reviewer，`cwd=/tmp/.../target`）→ 工具结果含 `[delegate-session: cb-session-0001]`；
+    `product_continue`（不传 `session`，走「最近一次会话」回退）→ 假 CLI 实收 `--resume cb-session-0001`；
+    `product_continue` 返回同一会话 id。假 CLI 两次实际参数均为
+    `-p --output-format json [--resume <id>] --model codebuddy/glm-5.3-flash <带执行前言+角色指令的任务> --permission-mode plan`，
+    工作目录分别为显式 `cwd`（`/private/tmp/l4-040/target`）与父会话工作目录；最终回答 `delegation harness complete`。
+  - **单测 / 语法 / 冒烟**：`pnpm test` 165 过 / 1 跳过、`pnpm run check` 通过、`smoke.mjs` 4/4；`smoke.mjs` 用 0.4 包路径验证导出面。
+- **没验证 / 遗留风险**：真实 `codebuddy` / `opencode` 外部 CLI 与真实模型调用未跑（假 CLI + 假 LLM 打通宿主链路）；
+  `model` / `sessionId` / `permissionMode` 仍依赖 0.4.0 manager 对未声明扩展字段的原样透传，未来若收紧需重新适配。
