@@ -27,10 +27,10 @@
 
 ## 形态 B 的默认配置与权限映射
 
-reviewer 默认走**形态 B**（`codebuddy/glm-5.3-flash`）：独立模型家族，能读仓库但改不了文件。
+reviewer 默认走**形态 B**（`codebuddy/kimi-k3.2-flash`，2026-12-27 用户指定由 `glm-5.3-flash` 切换而来）：独立模型家族，能读仓库但改不了文件。
 
 **角色字段钉死 provider / model**（issue #314）：`roles/reviewer.json` 声明 `"provider": "codebuddy"` 与
-`"model": "codebuddy/glm-5.3-flash"`，`executor` 不钉（按调用方指定）。`product_delegate` / `product_continue`
+`"model": "codebuddy/kimi-k3.2-flash"`，`executor` 不钉（按调用方指定）。`product_delegate` / `product_continue`
 取值走 `lib/roles.js` 的 `resolveRoleProvider()` / `resolveRoleModel()`：没传用角色钉的；传了等价值
 （比对忽略 `codebuddy/` 前缀）放行并下发角色钉的带前缀形式；**传了不一致的值在发起调用之前直接抛错**，
 错误信息写明「角色 `<id>` 钉的模型是 …，本次请求 …」。不静默覆盖、不静默回落到 CLI 默认模型。
