@@ -831,6 +831,36 @@ function resolveWorkspaceSelector(entries, selector) {
 		reason: `未找到匹配的工作区：${key}。发 /ws 查看列表`
 	};
 }
+// src/workspace-compat.ts
+/**
+* Read a workspace's canonical main directory from either shape.
+* @param workspace - workspace record or its directory-bearing subset.
+* @param environments - registry's environment store (`undefined` before 0.4).
+* @returns the directory path, or `undefined` when neither shape yields one.
+*/
+function workspaceDirectory(workspace, environments) {
+	if (typeof workspace.path === "string") return workspace.path;
+	const id = workspace.defaultEnvironmentId;
+	if (typeof id !== "string" || id === "" || environments === void 0) return void 0;
+	try {
+		return environments.mainDirectory(id);
+	} catch {
+		return;
+	}
+}
+/**
+* Report whether a workspace's directory still exists: use the legacy
+* `status()` when the host still provides it, otherwise check the resolved
+* directory on the filesystem.
+* @param workspace - workspace record, optionally carrying `status()`.
+* @param directory - directory path resolved by {@link workspaceDirectory}.
+* @param isDirectory - filesystem check supplied by the host side.
+* @returns `'ok'` or `'missing-dir'`.
+*/
+async function workspaceDirectoryStatus(workspace, directory, isDirectory) {
+	if (typeof workspace.status === "function") return workspace.status();
+	return directory !== void 0 && isDirectory(directory) ? "ok" : "missing-dir";
+}
 // src/session-router.ts
 /**
 * Command heads the bridge handles itself: `/s`, `/session` and `/会话`,
@@ -9400,13 +9430,46 @@ function apply(ctx, config) {
 	function workspaceRegistry() {
 		return ctx.get("workspaceRegistry");
 	}
-	/** 把 registry 记录转成窗口绑定。 */
-	function bindingFromEntity(entity) {
+	/** 读一条记录的规范目录：0.3 及更早看 `path`，0.4+ 看默认环境。 */
+	function entityPath(registry, entity) {
+		return workspaceDirectory(entity, registry?.environments);
+	}
+	/** 把 registry 记录转成窗口绑定；读不到目录时抛错，由调用方的兜底接住。 */
+	function bindingFromEntity(registry, entity) {
+		const path = entityPath(registry, entity);
+		if (path === void 0) throw new Error(`无法读取工作区 ${entity.id} 的目录（workspace 记录契约不匹配）`);
 		return {
 			id: entity.id,
-			path: entity.path,
+			path,
 			title: entity.title
 		};
+	}
+	/** `/ws` 选择器/列表用的条目：把目录解析成 0.3 时代的结构形状。 */
+	function routerEntries(registry) {
+		const entries = [];
+		for (const entity of registry.list()) {
+			const path = entityPath(registry, entity);
+			if (path === void 0) continue;
+			entries.push({
+				id: entity.id,
+				path,
+				title: entity.title,
+				sessionIds: entity.sessionIds
+			});
+		}
+		return entries;
+	}
+	/** 0.4 起目录是否存在由插件自己检查。 */
+	function isDirectoryPath(path) {
+		try {
+			return existsSync(path) && statSync(path).isDirectory();
+		} catch {
+			return false;
+		}
+	}
+	/** 工作区目录状态：legacy 有 `status()` 就用它，否则检查解析出的目录。 */
+	function entityStatus(entity, path) {
+		return workspaceDirectoryStatus(entity ?? {}, path, isDirectoryPath);
 	}
 	/**
 	* registry 不可用时的路径绑定：id 退化为 `path:<dir>`，仍能把新会话开到
@@ -9463,7 +9526,7 @@ function apply(ctx, config) {
 		try {
 			const existing = await registry.resolveByPath(path);
 			if (existing !== void 0) {
-				defaultBinding = bindingFromEntity(existing);
+				defaultBinding = bindingFromEntity(registry, existing);
 				return defaultBinding;
 			}
 		} catch (error) {
@@ -9471,7 +9534,7 @@ function apply(ctx, config) {
 			console.warn(`[im-bridge] 解析默认工作区失败: ${message}`);
 		}
 		try {
-			defaultBinding = bindingFromEntity(await registry.create(path));
+			defaultBinding = bindingFromEntity(registry, await registry.create(path));
 			return defaultBinding;
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
@@ -9580,10 +9643,13 @@ function apply(ctx, config) {
 		if (registry === void 0) return saved;
 		try {
 			const entity = registry.get(saved.id);
-			if (entity !== void 0) return bindingFromEntity(entity);
-			const byPath = registry.list().find((entry) => sameWorkspacePath(entry.path, saved.path));
+			if (entity !== void 0) return bindingFromEntity(registry, entity);
+			const byPath = registry.list().find((entry) => {
+				const entryDir = entityPath(registry, entry);
+				return entryDir !== void 0 && sameWorkspacePath(entryDir, saved.path);
+			});
 			if (byPath !== void 0) {
-				const recovered = bindingFromEntity(byPath);
+				const recovered = bindingFromEntity(registry, byPath);
 				windowWorkspaces.set(windowKey, recovered);
 				saveWorkspaceBindings();
 				console.log(`[im-bridge] 窗口 ${windowKey} 的工作区 id 已变更，按路径恢复为 ${recovered.path}`);
@@ -9636,7 +9702,7 @@ function apply(ctx, config) {
 				console.warn(`[im-bridge] 读取工作区记录失败（${key}）: ${message}`);
 			}
 			if (entity !== void 0) {
-				const fresh = bindingFromEntity(entity);
+				const fresh = bindingFromEntity(registry, entity);
 				if (fresh.path !== saved.path || fresh.title !== saved.title) {
 					windowWorkspaces.set(key, fresh);
 					dirty = true;
@@ -9646,7 +9712,7 @@ function apply(ctx, config) {
 			try {
 				const byPath = await registry.resolveByPath(saved.path);
 				if (byPath !== void 0) {
-					windowWorkspaces.set(key, bindingFromEntity(byPath));
+					windowWorkspaces.set(key, bindingFromEntity(registry, byPath));
 					dirty = true;
 					continue;
 				}
@@ -10326,15 +10392,16 @@ function apply(ctx, config) {
 			const lines = [`📂 工作区列表（共 ${String(entities.length)} 个）`];
 			for (let index = 0; index < entities.length; index += 1) {
 				const entity = entities[index];
-				const marked = entity.id === current.id || sameWorkspacePath(entity.path, current.path);
+				const dir = entityPath(registry, entity);
+				const marked = entity.id === current.id || dir !== void 0 && sameWorkspacePath(dir, current.path);
 				let warn = "";
 				try {
-					if (await entity.status() !== "ok") warn = " ⚠️ 目录不存在";
+					if (await entityStatus(entity, dir) !== "ok") warn = " ⚠️ 目录不存在";
 				} catch {
 					warn = " ⚠️ 状态未知";
 				}
 				const sessions = entity.sessionIds?.length ?? 0;
-				lines.push(`${String(index + 1)}. ${marked ? "← 当前 " : ""}${entity.title} · ${entity.path} · ${String(sessions)} 个会话${warn}`);
+				lines.push(`${String(index + 1)}. ${marked ? "← 当前 " : ""}${entity.title} · ${dir ?? "（目录未知）"} · ${String(sessions)} 个会话${warn}`);
 			}
 			const footer = "切换：/ws <序号|title|路径|id>　回默认：/ws reset　帮助：/ws help";
 			return `${truncate(lines.join("\n"), 1600 - Buffer.byteLength(`${footer}\n`, "utf8"))}\n${footer}`;
@@ -10383,11 +10450,11 @@ function apply(ctx, config) {
 					return;
 				}
 				try {
-					const entity = await registry.create(target);
-					windowWorkspaces.set(ref.key, bindingFromEntity(entity));
+					const binding = bindingFromEntity(registry, await registry.create(target));
+					windowWorkspaces.set(ref.key, binding);
 					windowSessions.delete(ref.key);
 					saveWorkspaceBindings();
-					await replyCommand(frame, `✅ 已登记并切换到工作区「${entity.title}」\n路径：${entity.path}\n下一条消息将在此工作区执行`);
+					await replyCommand(frame, `✅ 已登记并切换到工作区「${binding.title}」\n路径：${binding.path}\n下一条消息将在此工作区执行`);
 				} catch (error) {
 					await replyCommand(frame, `登记工作区失败：${error instanceof Error ? error.message : String(error)}`);
 				}
@@ -10407,7 +10474,7 @@ function apply(ctx, config) {
 				return;
 			}
 			const current = activeBindingFor(ref.key);
-			const picked = resolveWorkspaceSelector(registry.list(), command.selector);
+			const picked = resolveWorkspaceSelector(routerEntries(registry), command.selector);
 			let target = picked.ok ? picked.entry : void 0;
 			if (target === void 0) {
 				const requested = expandUserPath(command.selector);
@@ -10422,14 +10489,13 @@ function apply(ctx, config) {
 				await replyCommand(frame, picked.ok ? "未找到匹配的工作区" : picked.reason);
 				return;
 			}
-			const binding = bindingFromEntity(target);
+			const binding = bindingFromEntity(registry, target);
 			if (binding.id === current.id) {
 				await replyCommand(frame, `当前已是工作区「${binding.title}」（${binding.path}），无需切换`);
 				return;
 			}
 			try {
-				const record = registry.get(binding.id);
-				if (record !== void 0 && await record.status() === "missing-dir") {
+				if (await entityStatus(registry.get(binding.id), binding.path) === "missing-dir") {
 					await replyCommand(frame, `该工作区目录不存在，暂不切换：${binding.path}`);
 					return;
 				}
