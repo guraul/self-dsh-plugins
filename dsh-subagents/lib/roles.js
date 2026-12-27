@@ -84,7 +84,7 @@ export function resolveRoleProvider(role, requested) {
  * 角色钉了 `model` 时的取值，规则同 `resolveRoleProvider`。
  *
  * 比对走 `normalizeModelName`（与 provider 自报模型名核对同一口径，忽略 `codebuddy/` 前缀），
- * 所以传 `glm-5.3-flash` 与传 `codebuddy/glm-5.3-flash` 视为同一次请求；**返回值始终是角色钉的
+ * 所以传 `kimi-k3.2-flash` 与传 `codebuddy/kimi-k3.2-flash` 视为同一次请求；**返回值始终是角色钉的
  * 带前缀形式**，保证下发给 CLI 的是同一个标识。
  */
 export function resolveRoleModel(role, requested) {

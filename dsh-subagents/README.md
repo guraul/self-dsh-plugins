@@ -26,7 +26,7 @@ dsh plugin --profile web add /path/to/self-dsh-plugins/dsh-subagents
 
 ```bash
 # 1. 准备材料：请求与提示词写到 <主工作区>/.tmp/review/<pr>/（.gitignore 已覆盖）
-scripts/pipeline/review.sh prepare 116 --model codebuddy/glm-5.3-flash
+scripts/pipeline/review.sh prepare 116 --model codebuddy/kimi-k3.2-flash
 
 # 2. 会话内 agent 读 .tmp/review/116/prompt.md 完成审核，把响应存成文件
 
@@ -50,7 +50,7 @@ scripts/pipeline/merge-pr.sh 116 --review-record=.dsh-web/reviews/116-<sha>.json
 node lib/cli.js prompt  --request .tmp/review/116/request.json     # 单独渲染提示词
 node lib/cli.js prepare --pr 116 --facts <文件> --include <路径>[,<路径>...]
                                                                    # 证据包：事实文本 + 附带文件（单文件 8 KB 上限）
-node lib/cli.js review  --pr 116 --form b --provider codebuddy --model codebuddy/glm-5.3-flash
+node lib/cli.js review  --pr 116 --form b --provider codebuddy --model codebuddy/kimi-k3.2-flash
 node lib/cli.js check   --pr 116 --record .dsh-web/reviews/116-<sha>.json
 node lib/cli.js gate    --pr 116 --root <仓库根> --head-sha <sha> --record <记录>   # 跨仓共用闸门
 node lib/cli.js gate    --pr 116 --root <仓库根> --no-review --reason "用户同意"     # 跳过并写审计
@@ -119,7 +119,7 @@ node dsh-subagents/lib/cli.js adjudicate \
 `REJECT` 之后不必整轮重开：拿到上一轮的 `[delegate-session: <id>]`，先用新请求渲染复审任务书，再用 `product_continue` 发给同一个会话。
 
 ```bash
-scripts/pipeline/review.sh prepare 123 --model codebuddy/glm-5.3-flash   # 新 nonce
+scripts/pipeline/review.sh prepare 123 --model codebuddy/kimi-k3.2-flash   # 新 nonce
 node dsh-subagents/lib/cli.js recheck \
   --request .tmp/review/123/request.json \
   --previous .dsh-web/reviews/123-<旧sha>.json \
@@ -147,7 +147,7 @@ product_delegate({ role: 'executor', provider: 'codebuddy', model: 'deepseek-v4.
 | 字段 | 含义 | 内置取值 |
 |---|---|---|
 | `provider` | 角色固定用哪个产品 CLI | `reviewer` 钉 `codebuddy`；`executor` 不钉（按调用方） |
-| `model` | 角色固定用哪个模型，空串表示不钉 | `reviewer` 钉 `codebuddy/glm-5.3-flash`；`executor` 不钉 |
+| `model` | 角色固定用哪个模型，空串表示不钉 | `reviewer` 钉 `codebuddy/kimi-k3.2-flash`；`executor` 不钉 |
 
 `product_delegate` 与 `product_continue` 都先过 `resolveRoleProvider()` / `resolveRoleModel()` 再组装请求：
 
